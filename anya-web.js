@@ -95,13 +95,13 @@
     await new Promise(ok => window.gapi.load('picker', ok));
     const g = window.google.picker;
     return new Promise(ok => {
-      const vista = new g.DocsView(g.ViewId.SPREADSHEETS).setMode(g.DocsViewMode.LIST).setOwnedByMe(false);
+      const vista = new g.DocsView(g.ViewId.SPREADSHEETS).setMode(g.DocsViewMode.LIST);
       const p = new g.PickerBuilder()
         .addView(vista)
         .setOAuthToken(tokenValido())
         .setDeveloperKey(C.apiKey || '')
         .setAppId(C.appId || '')
-        .setTitle('Scegli il foglio di Anya che ti hanno condiviso')
+        .setTitle('Scegli il foglio di Anya ("Anya · Spese di …")')
         .setLocale('it')
         .setCallback(d => {
           if (d.action === g.Action.PICKED) ok(d.docs.map(x => x.id).join(','));

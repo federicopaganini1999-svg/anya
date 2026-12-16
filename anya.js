@@ -8,7 +8,7 @@
  *   - Ogni spesa si salva PRIMA sul telefono e va in una coda di invio: funziona anche senza rete.
  *   - Sincronizza = invia la coda al foglio, poi rilegge il foglio (cosi' vedi anche le spese del partner).
  *   - Persone e categorie stanno nella scheda nascosta "Anya" del foglio: uguali su tutti i telefoni.
- *   - Il partner si unisce cosi': tu lo inviti (email) -> lui installa Anya -> "Mi hanno invitato"
+ *   - Il partner si unisce cosi': tu lo inviti (email) -> lui installa Anya -> "Ho già un foglio"
  *     -> sceglie il foglio dal selettore di Google (Anya vede solo quel file).
  *
  * Aperta in un browser (senza il guscio Android) parte in MODALITA' PROVA: niente Google, niente notifiche.
@@ -563,10 +563,10 @@
         <p>✓ Niente computer acceso, niente account da creare.</p>
       </div>
       <button class="tasto" data-a="inizia" data-v="nuovo">Cominciamo</button>
-      <button class="tasto secondario" data-a="inizia" data-v="unisciti">Mi hanno invitato: unisciti</button>`;
+      <button class="tasto secondario" data-a="inizia" data-v="unisciti">Ho già un foglio / mi hanno invitato</button>`;
     } else if (modo === 'unisciti' && passo === 1) {
       if (!S.config || !S.config.foglio) {
-        h += anya('Perfetto! Chi usa già Anya ti ha condiviso il suo foglio spese (ti è arrivata un\'email da Google). Ora sceglilo: potrò vedere <b>solo quel foglio</b>.');
+        h += anya('Perfetto! Scegli il foglio spese di Anya: <b>il tuo</b> (se l\'hai creato da un altro telefono o dal sito) oppure <b>quello che ti hanno condiviso</b> (ti è arrivata un\'email da Google). Potrò vedere <b>solo quel foglio</b>.');
         h += `<button class="tasto" data-a="scegli-foglio" ${occupato ? 'disabled' : ''}>${occupato ? 'Apro il foglio…' : 'Scegli il foglio condiviso'}</button>
           <button class="tasto leggero" data-a="indietro">Indietro</button>`;
       } else {
@@ -783,7 +783,7 @@
         ${c.partner && !c.unito ? `<label for="s-email">Invita ${esc(c.partner)} sul suo telefono</label>
           <input id="s-email" type="email" placeholder="la sua email Google (Gmail)">
           <button class="tasto" data-a="invita" ${occupato ? 'disabled' : ''}>${occupato ? 'Invio…' : 'Condividi il foglio e invita'}</button>
-          <p class="tenue piccolo">Gli arriva un'email da Google. Poi installa Anya e tocca "Mi hanno invitato".</p>` : ''}
+          <p class="tenue piccolo">Gli arriva un'email da Google. Poi installa Anya e tocca "Ho già un foglio".</p>` : ''}
         ${PROVA && c.partner ? `<button class="tasto leggero" data-a="simula-partner">Prova: una spesa dal telefono di ${esc(c.partner)}</button>` : ''}
       </div>
 
@@ -996,7 +996,7 @@
         if (PROVA) { avviso(`(prova) Invito mandato a ${email}.`); return; }
         occupato = true; disegna();
         try {
-          await google('POST', `${DRIVE}/${S.config.foglio.id}/permissions?sendNotificationEmail=true&emailMessage=${enc(`${io()} ti ha invitato a tenere i conti di casa con Anya. Installa Anya e tocca "Mi hanno invitato".`)}`,
+          await google('POST', `${DRIVE}/${S.config.foglio.id}/permissions?sendNotificationEmail=true&emailMessage=${enc(`${io()} ti ha invitato a tenere i conti di casa con Anya. Installa Anya e tocca "Ho già un foglio".`)}`,
             { role: 'writer', type: 'user', emailAddress: email });
           avviso(`Fatto: ho condiviso il foglio con ${email}.`);
         } catch (err) { errore(err); }
