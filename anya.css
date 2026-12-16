@@ -193,3 +193,16 @@ button.carta { display: flex; width: 100%; text-align: left; font: inherit; colo
 .url-finale { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font: 13px/1.4 ui-monospace, Menlo, monospace;
   background: var(--sfondo); border-radius: 10px; padding: 10px; overflow-wrap: anywhere; }
 .pastiglia { background: #2F7CF6; color: #fff; border-radius: 6px; padding: 2px 7px; font: 600 13px system-ui, sans-serif; }
+
+/* ---------- 0.3: spesa a mano veloce */
+.importo-grande { display: flex; align-items: center; gap: 8px; background: var(--carta); border: 2px solid var(--accento);
+  border-radius: var(--raggio); padding: 10px 16px; margin: 6px 0 4px; }
+.importo-grande span { font-size: 28px; font-weight: 700; color: var(--accento); }
+.importo-grande input { border: 0; padding: 4px 0; font-size: 34px; font-weight: 700; background: transparent; width: 100%; }
+.importo-grande input:focus { outline: none; }
+.grande-piu { font-size: 18px; padding: 16px; }
+details.avanzato summary { cursor: pointer; list-style: none; }
+details.avanzato summary::-webkit-details-marker { display: none; }
+details.avanzato summary::after { content: '›'; float: right; font-size: 22px; color: var(--tenue); margin-top: -26px; transition: transform .15s; }
+details.avanzato[open] summary::after { transform: rotate(90deg); }
+details.avanzato .guida { border: 0; padding: 0; margin: 10px 0 0; }

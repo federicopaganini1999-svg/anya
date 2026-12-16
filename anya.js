@@ -642,9 +642,9 @@
       h += `<button class="tasto" data-a="crea-foglio" ${occupato ? 'disabled' : ''}>${occupato ? 'Creo il foglio…' : 'Collega Google e crea il foglio'}</button>
         <button class="tasto leggero" data-a="indietro" ${occupato ? 'disabled' : ''}>Indietro</button>`;
     } else if (WEB) {
-      h += anya('Ultima cosa: sull\'iPhone i pagamenti me li porta l\'app <b>Comandi</b>. Si prepara una volta sola, in un paio di minuti: poi quando paghi col telefono mi apro io e ti chiedo dove metterla.');
-      h += guidaComando();
-      h += '<button class="tasto" data-a="fine">Fatto, iniziamo!</button><button class="tasto leggero" data-a="fine">Lo faccio dopo</button>';
+      h += anya('Fatto! Quando spendi qualcosa, tocca <b>＋</b> e dimmi quanto e per cosa: bastano pochi secondi, al resto penso io (foglio, riepilogo' + (partner() ? ', conti con ' + esc(partner()) : '') + ').');
+      h += '<div class="carta"><p class="tenue piccolo">Consiglio: aggiungi Anya alla schermata Home (Condividi → Aggiungi alla schermata Home), così la apri al volo.</p></div>';
+      h += '<button class="tasto" data-a="fine">Iniziamo!</button>';
     } else {
       const ascolto = PROVA || N.ascoltoAttivo();
       const avvisi = PROVA || N.avvisiPermessi();
@@ -703,11 +703,12 @@
         <button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button></div></div>`;
     }
     h += S.attesa.map(cartaPagamento).join('');
+    if (WEB) h += `<button class="tasto grande-piu" data-a="vai" data-v="aggiungi">＋ Segna una spesa</button>`;
 
     h += `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Speso a ${MESI[oggi.getMonth()]}</div><div class="cifra">${euro(tot)}</div></div>
       <span class="tenue">Riepilogo ›</span></button>`;
     if (partner()) h += cartaSaldo(true);
-    h += `<button class="tasto" data-a="vai" data-v="aggiungi">＋ Aggiungi una spesa a mano</button>`;
+    if (!WEB) h += `<button class="tasto" data-a="vai" data-v="aggiungi">＋ Aggiungi una spesa a mano</button>`;
 
     if (S.movimenti.length) h += `<h2>Ultimi movimenti</h2><div class="carta">${righeMovimenti(S.movimenti.slice(0, 10))}</div>`;
     return h;
@@ -725,7 +726,8 @@
       const sa = saldo();
       f += !sa ? ` Con ${esc(partner())} siete pari.` : sa > 0 ? ` ${esc(partner())} ti deve <b>${euro(sa)}</b>.` : ` Devi <b>${euro(-sa)}</b> a ${esc(partner())}.`;
     }
-    if (!S.movimenti.length) f = `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`;
+    if (!S.movimenti.length) f = WEB ? `Tutto pronto${chi}! Quando spendi qualcosa tocca <b>＋ Segna una spesa</b>: ci vogliono pochi secondi.`
+      : `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`;
     return f;
   }
 
@@ -812,17 +814,30 @@
   }
 
   // ---------- spesa a mano
+  /** negozi usati di recente (per segnare al volo) */
+  function recenti() {
+    const visti = new Set(), out = [];
+    for (const m of S.movimenti) {
+      if (m.tipo === 'pareggio' || !m.negozio) continue;
+      const k = m.negozio.toLowerCase();
+      if (visti.has(k)) continue;
+      visti.add(k); out.push(m);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+
   function vistaAggiungi() {
+    const rec = recenti();
     return `<div class="testata"><button class="piccolo-tasto" data-a="vai" data-v="oggi">← Indietro</button></div>
-      ${anya('Quanto hai speso, e per cosa?')}
-      <label for="m-importo">Importo (€)</label>
-      <input id="m-importo" type="number" inputmode="decimal" step="0.01" min="0" data-campo="m-importo" value="${esc(manuale.importo)}" placeholder="es. 12,50">
-      <label for="m-testo">Cosa / dove <span class="tenue">(facoltativo)</span></label>
-      <input id="m-testo" type="text" data-campo="m-testo" value="${esc(manuale.testo)}" placeholder="es. pizzeria, farmacia, Amazon">
-      <label>Categoria</label>
-      <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'attiva' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${x.emoji} ${esc(x.nome)}</button>`).join('')}</div>
+      ${anya('Quanto hai speso? Poi tocca la categoria e la segno.')}
+      <div class="importo-grande"><span>€</span><input id="m-importo" type="text" inputmode="decimal" autocomplete="off" data-campo="m-importo" value="${esc(manuale.importo)}" placeholder="0,00"></div>
+      ${rec.length ? `<label>Dove? <span class="tenue">(tocca per scegliere)</span></label>
+        <div class="scelte">${rec.map(m => `<button class="scelta ${manuale.testo === m.negozio ? 'attiva' : ''}" data-a="m-recente" data-v="${esc(m.negozio)}">${m.emoji || ''} ${esc(m.negozio)}</button>`).join('')}</div>` : ''}
+      <input id="m-testo" type="text" data-campo="m-testo" value="${esc(manuale.testo)}" placeholder="${rec.length ? 'oppure scrivi: pizzeria, farmacia…' : 'Dove o cosa? (facoltativo)'}" style="margin-top:8px">
       ${partner() ? `<label>Chi ha pagato</label><div class="scelte">${[io(), partner()].map(nm => `<button class="scelta ${manuale.chi === nm ? 'attiva' : ''}" data-a="m-chi" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : ''}
-      <button class="tasto" data-a="m-segna">Segna la spesa</button>`;
+      <label>Categoria <span class="tenue">— toccala e la segno</span></label>
+      <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'preferita' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${manuale.cat === x.id ? '⭐ ' : ''}${x.emoji} ${esc(x.nome)}</button>`).join('')}</div>`;
   }
 
   // ---------- impostazioni
@@ -863,7 +878,7 @@
           `<button class="scelta ${S.soglia === v ? 'attiva' : ''}" data-a="soglia" data-v="${v}">${t}</button>`).join('')}</div>
       </div>
 
-      ${WEB ? `<h2>Pagamenti dall'iPhone</h2>${guidaComando()}` : `<h2>Notifiche</h2>
+      ${WEB ? `<h2>Avanzato</h2><details class="carta avanzato"><summary><b>Pagamenti Apple Pay automatici</b><div class="tenue piccolo">Per chi ha un po' di pazienza: si prepara una volta nell'app Comandi.</div></summary>${guidaComando()}</details>` : `<h2>Notifiche</h2>
       <div class="carta">
         <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce">Leggere le notifiche dei pagamenti</div>
           ${ascolto ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button>'}</div>
@@ -1028,6 +1043,7 @@
       case 'vai':
         vista = v || 'oggi';
         if (vista === 'aggiungi') manuale = { importo: '', testo: '', cat: null, chi: io() };
+        if (vista === 'aggiungi') { disegna(); const i = document.getElementById('m-importo'); if (i) i.focus(); return; }
         if (vista === 'riepilogo') meseVisto = meseDi(new Date());
         window.scrollTo(0, 0);
         if (vista !== 'aggiungi') sincronizza();
@@ -1035,10 +1051,19 @@
       case 'mese': meseVisto = spostaMese(meseVisto || meseDi(new Date()), Number(v)); break;
 
       // --- spesa a mano
-      case 'm-cat': manuale.cat = v; break;
+      case 'm-recente': {
+        manuale.testo = v;
+        const p = preferita({ negozio: v });            // la categoria di solito usata li'
+        if (p) manuale.cat = p;
+        const a = S.abitudini[chiaveNegozio(v)];
+        if (a && a.chi && partner()) manuale.chi = a.chi;
+        break;
+      }
       case 'm-chi': manuale.chi = v; break;
+      case 'm-cat':
       case 'm-segna': {
-        const imp = parseFloat(String(manuale.importo).replace(',', '.'));
+        if (a === 'm-cat') manuale.cat = v;
+        const imp = parseFloat(String(manuale.importo).replace(/[^\d,.]/g, '').replace(',', '.'));
         if (!(imp > 0)) { avviso('Scrivi quanto hai speso.'); return; }
         if (!manuale.cat) { avviso('Scegli una categoria.'); return; }
         vista = 'oggi';
