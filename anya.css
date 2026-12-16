@@ -501,3 +501,8 @@ button.filtro-data b { font-weight: 700; color: var(--testo); }
 .interruttore.acceso i { transform: translateX(20px); }
 @media (prefers-reduced-motion: reduce) { .interruttore, .interruttore i { transition: none; } }
 .carta .guida { border: 0; padding: 0; margin: 12px 0 0; box-shadow: none; }
+
+/* ---------- 0.9.10: la spesa appena segnata si illumina nella lista */
+.movimento.appena { animation: appena 2.4s ease-out; border-radius: 12px; }
+@keyframes appena { 0%, 35% { background: var(--accento-chiaro); box-shadow: 0 0 0 6px var(--accento-chiaro); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
+@media (prefers-reduced-motion: reduce) { .movimento.appena { animation: none; background: var(--accento-chiaro); } }

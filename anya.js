@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.9';
+  const VERSIONE = '0.9.10';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -55,6 +55,7 @@
   let passo = S.config && S.config.foglio ? 4 : 0;
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
   let impostaAltri = [];
+  let appenaSegnata = null;            // la spesa appena salvata: la evidenzio un attimo nella lista
   let filtro = { q: '', cat: '', chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
@@ -492,7 +493,12 @@
     inCoda({ op: 'aggiungi', id: m.id, riga: riga(m) });
     const dove = `${c.emoji} ${c.nome}` + (partner() ? ` (${m.chi})` : '');
     if (auto) avviso(`${euro(m.importo)} da ${m.negozio}: in ${dove}, come al solito.`, 'Sbagliato', () => togli(m, true));
-    else avviso(`Segnata: ${euro(m.importo)} in ${dove}.`, 'Annulla', () => togli(m));
+    else {
+      const giorno = String(m.data).slice(0, 10) === giornoTesto(new Date()) ? '' : `, ${quandoBreve(quandoDi(m))}`;
+      avviso(`✅ Segnata: ${euro(m.importo)}${m.negozio ? ' da ' + m.negozio : ''} in ${dove}${giorno}.`, 'Annulla', () => togli(m));
+    }
+    appenaSegnata = m.id;
+    setTimeout(() => { if (appenaSegnata === m.id) appenaSegnata = null; }, 4000);
     disegna();
   }
 
@@ -658,7 +664,7 @@
 
   function righeMovimenti(lista) {
     return lista.map(m => `
-      <div class="movimento">
+      <div class="movimento${m.id === appenaSegnata ? ' appena' : ''}">
         <div class="emoji">${m.emoji || '•'}</div>
         <div class="cresce"><div class="negozio">${esc(m.negozio || m.categoria)}${m.auto ? '<span class="etichetta">da sola</span>' : ''}</div>
           <div class="tenue piccolo">${esc(m.tipo === 'pareggio' ? 'Pareggio' : m.categoria)}${partner() && m.chi ? ' · ' + esc(m.chi) : ''} · ${esc(quandoBreve(quandoDi(m)))}${S.coda.some(o => o.id === m.id) ? ' · ⏳' : ''}</div></div>
