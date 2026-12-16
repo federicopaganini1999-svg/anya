@@ -352,3 +352,14 @@ button.carta.strada { display: grid; grid-template-columns: 44px 1fr; grid-templ
 @media (prefers-reduced-motion: reduce) { .pillole .pillola { animation: none; } }
 :root[data-tema=notte] .pillola.rossa { color: #FF8A78; }
 .riga-pillole { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+/* ---------- 0.6: torte nel mese */
+.torta-carta { padding-top: 18px; }
+.torta { position: relative; width: 210px; height: 210px; margin: 0 auto 8px; }
+.torta svg { width: 100%; height: 100%; display: block; }
+.torta-centro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.torta-centro b { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.mini-torta { flex: none; width: 22px; height: 22px; border-radius: 50%;
+  background: conic-gradient(var(--col) 0 var(--pc), var(--linea) var(--pc) 100%); }
+.barra-cat .riga { gap: 10px; }
+.barra-cat .riga .tenue.piccolo { min-width: 34px; text-align: right; }

@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.5.1';
+  const VERSIONE = '0.6';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -807,9 +807,9 @@
     if (resto) prime.push(['Altro', resto]);
     const toni = [100, 62, 38, 20];
     const dove = !prime.length ? '' : `<div class="dove"><div class="dove-barra">${prime.map(([n, v], i) =>
-        `<i style="width:${v / tot * 100}%;background:color-mix(in srgb, var(--accento) ${toni[i]}%, var(--carta))"></i>`).join('')}</div>
+        `<i style="width:${v / tot * 100}%;background:${n === 'Altro' && resto ? 'var(--linea)' : coloreCat(i)}"></i>`).join('')}</div>
       <div class="dove-voci">${prime.map(([n, v], i) => { const c = catPerNome(n);
-        return `<span><i style="background:color-mix(in srgb, var(--accento) ${toni[i]}%, var(--carta))"></i>${c ? c.emoji + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
+        return `<span><i style="background:${n === 'Altro' && resto ? 'var(--linea)' : coloreCat(i)}"></i>${c ? c.emoji + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
 
     return `<button class="carta mese-oggi cliccabile" data-a="vai" data-v="riepilogo">
       <div class="riga"><span class="cresce tenue">Speso a ${MESI[oggi.getMonth()]}</span><span class="tenue piccolo">Il mese ›</span></div>
@@ -879,6 +879,23 @@
   }
 
   // ---------- riepilogo
+  const COLORI_CAT = ['var(--accento)', '#E3A93B', '#D7684A', '#4F7CAC', '#9467B0', '#4FA39A', '#C0557D', '#8C9A55', '#7A6A58'];
+  const coloreCat = i => COLORI_CAT[i % COLORI_CAT.length];
+
+  /** Torta (ciambella) delle categorie del mese, col totale al centro. */
+  function torta(righe, tot) {
+    const R = 56, C = 2 * Math.PI * R;
+    let giro = 0;
+    const fette = !tot ? `<circle r="${R}" cx="70" cy="70" fill="none" stroke="var(--linea)" stroke-width="16"/>`
+      : righe.map(([, v], i) => {
+        const l = v / tot * C, f = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${coloreCat(i)}" stroke-width="16"
+          stroke-dasharray="${Math.max(0, l - (righe.length > 1 ? 1.5 : 0)).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-giro).toFixed(2)}"/>`;
+        giro += l; return f;
+      }).join('');
+    return `<div class="torta"><svg viewBox="0 0 140 140" role="img" aria-label="Spese per categoria"><g transform="rotate(-90 70 70)">${fette}</g></svg>
+      <div class="torta-centro"><span class="tenue piccolo">Speso</span><b>${euro(tot)}</b></div></div>`;
+  }
+
   function vistaRiepilogo() {
     const questo = meseDi(new Date());
     const m = meseVisto || questo;
@@ -896,14 +913,16 @@
       <div class="mesi"><button class="piccolo-tasto" data-a="mese" data-v="-1" aria-label="Mese prima">‹</button>
         <b>${nomeMese(m)}</b>
         <button class="piccolo-tasto" data-a="mese" data-v="1" ${m >= questo ? 'disabled' : ''} aria-label="Mese dopo">›</button></div>
-      <div class="carta"><div class="tenue">Speso</div><div class="cifra grande-cifra">${euro(tot)}</div>
-        <div class="tenue piccolo">${delMese.length} ${delMese.length === 1 ? 'spesa' : 'spese'}${diff === null ? '' : ` · ${diff > 0 ? '+' : ''}${diff}% rispetto a ${nomeMese(spostaMese(m, -1)).split(' ')[0]}`}</div></div>`;
+      <div class="carta torta-carta">${torta(righe, tot)}
+        <div class="tenue piccolo" style="text-align:center">${delMese.length} ${delMese.length === 1 ? 'spesa' : 'spese'}${diff === null ? '' : ` · ${diff > 0 ? '+' : ''}${diff}% rispetto a ${nomeMese(spostaMese(m, -1)).split(' ')[0]}`}</div></div>`;
 
     if (righe.length) {
       h += `<h2>Per categoria</h2><div class="carta">${righe.map(([nome, v]) => {
         const c = catPerNome(nome);
-        return `<div class="barra-cat"><div class="riga"><span class="cresce">${c ? c.emoji : '🏷️'} ${esc(nome)}</span><b>${euro(v)}</b></div>
-          <div class="traccia"><div style="width:${Math.max(3, v / max * 100)}%"></div></div></div>`;
+        const i = righe.findIndex(x => x[0] === nome), pc = v / tot * 100;
+        return `<div class="barra-cat"><div class="riga"><span class="mini-torta" style="--pc:${pc.toFixed(1)}%;--col:${coloreCat(i)}" aria-hidden="true"></span>
+          <span class="cresce">${c ? c.emoji : '🏷️'} ${esc(nome)}</span><span class="tenue piccolo">${Math.round(pc)}%</span><b>${euro(v)}</b></div>
+          <div class="traccia"><div style="width:${Math.max(3, v / max * 100)}%;background:${coloreCat(i)}"></div></div></div>`;
       }).join('')}</div>`;
     } else {
       h += '<div class="carta vuoto"><p>Nessuna spesa in questo mese.</p></div>';
