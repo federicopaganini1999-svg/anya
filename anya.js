@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.6';
+  const VERSIONE = '0.7';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -579,6 +579,7 @@
     const corpo = vista === 'aggiungi' ? vistaAggiungi()
       : vista === 'impostazioni' ? vistaImpostazioni()
       : vista === 'riepilogo' ? vistaRiepilogo()
+      : vista === 'bilancio' ? vistaBilancio()
       : vistaOggi();
     $app.innerHTML = corpo + (vista === 'aggiungi' ? '' : barra());
   }
@@ -590,9 +591,10 @@
     const ic = {
       oggi: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/>',
       riepilogo: '<path d="M5 20V12M12 20V5M19 20v-9"/>',
+      bilancio: '<path d="M12 3v9l6.5 5.5"/><circle cx="12" cy="12" r="9"/>',
       impostazioni: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     };
-    const t = [['oggi', 'Oggi'], ['riepilogo', 'Il mese'], ['impostazioni', 'Impostazioni']];
+    const t = [['oggi', 'Oggi'], ['riepilogo', 'Il mese'], ['bilancio', 'Bilancio'], ['impostazioni', 'Impostazioni']];
     return `<nav class="barra">${t.map(([v, n]) => `<button class="${vista === v ? 'attiva' : ''}" data-a="vai" data-v="${v}"${vista === v ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ic[v]}</svg>${n}</button>`).join('')}</nav>`;
   }
 
@@ -804,12 +806,12 @@
     for (const m of delMese) perCat[m.categoria] = (perCat[m.categoria] || 0) + m.importo;
     const righe = Object.entries(perCat).sort((a, b) => b[1] - a[1]);
     const prime = righe.slice(0, 3), resto = righe.slice(3).reduce((s, [, v]) => s + v, 0);
-    if (resto) prime.push(['Altro', resto]);
+    if (resto) prime.push(['Il resto', resto]);
     const toni = [100, 62, 38, 20];
     const dove = !prime.length ? '' : `<div class="dove"><div class="dove-barra">${prime.map(([n, v], i) =>
-        `<i style="width:${v / tot * 100}%;background:${n === 'Altro' && resto ? 'var(--linea)' : coloreCat(i)}"></i>`).join('')}</div>
+        `<i style="width:${v / tot * 100}%;background:${n === 'Il resto' ? 'var(--linea)' : colore(n)}"></i>`).join('')}</div>
       <div class="dove-voci">${prime.map(([n, v], i) => { const c = catPerNome(n);
-        return `<span><i style="background:${n === 'Altro' && resto ? 'var(--linea)' : coloreCat(i)}"></i>${c ? c.emoji + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
+        return `<span><i style="background:${n === 'Il resto' ? 'var(--linea)' : colore(n)}"></i>${c ? c.emoji + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
 
     return `<button class="carta mese-oggi cliccabile" data-a="vai" data-v="riepilogo">
       <div class="riga"><span class="cresce tenue">Speso a ${MESI[oggi.getMonth()]}</span><span class="tenue piccolo">Il mese ›</span></div>
@@ -881,19 +883,86 @@
   // ---------- riepilogo
   const COLORI_CAT = ['var(--accento)', '#E3A93B', '#D7684A', '#4F7CAC', '#9467B0', '#4FA39A', '#C0557D', '#8C9A55', '#7A6A58'];
   const coloreCat = i => COLORI_CAT[i % COLORI_CAT.length];
+  /** Ogni categoria ha sempre lo stesso colore, in tutte le schermate. */
+  function colore(nome) {
+    if (nome === 'Il resto') return 'var(--linea)';
+    const i = categorie().findIndex(c => c.nome === nome);
+    return coloreCat(i >= 0 ? i : categorie().length + (nome.length % 3));
+  }
 
   /** Torta (ciambella) delle categorie del mese, col totale al centro. */
   function torta(righe, tot) {
     const R = 56, C = 2 * Math.PI * R;
     let giro = 0;
     const fette = !tot ? `<circle r="${R}" cx="70" cy="70" fill="none" stroke="var(--linea)" stroke-width="16"/>`
-      : righe.map(([, v], i) => {
-        const l = v / tot * C, f = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${coloreCat(i)}" stroke-width="16"
+      : righe.map(([n, v]) => {
+        const l = v / tot * C, f = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${colore(n)}" stroke-width="16"
           stroke-dasharray="${Math.max(0, l - (righe.length > 1 ? 1.5 : 0)).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-giro).toFixed(2)}"/>`;
         giro += l; return f;
       }).join('');
     return `<div class="torta"><svg viewBox="0 0 140 140" role="img" aria-label="Spese per categoria"><g transform="rotate(-90 70 70)">${fette}</g></svg>
       <div class="torta-centro"><span class="tenue piccolo">Speso</span><b>${euro(tot)}</b></div></div>`;
+  }
+
+  // ---------- bilancio: somma delle spese tra due date, per le categorie scelte
+  const giornoTesto = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function periodoPronto(k) {
+    const oggi = new Date(), a = giornoTesto(oggi);
+    if (k === '3m') return [giornoTesto(new Date(oggi.getFullYear(), oggi.getMonth() - 2, 1)), a];
+    if (k === '6m') return [giornoTesto(new Date(oggi.getFullYear(), oggi.getMonth() - 5, 1)), a];
+    if (k === 'anno') return [`${oggi.getFullYear()}-01-01`, a];
+    if (k === '12m') return [giornoTesto(new Date(oggi.getFullYear(), oggi.getMonth() - 11, 1)), a];
+    return null;
+  }
+  function vistaBilancio() {
+    if (!S.bilancio) S.bilancio = { periodo: '3m', da: '', a: '', cat: [] };
+    const B = S.bilancio;
+    const [da, a] = periodoPronto(B.periodo) || [B.da, B.a];
+    const tutte = categorie();
+    const scelte = B.cat.length ? B.cat : null;     // null = tutte
+    const dentro = spese(S.movimenti).filter(m => {
+      const g = String(m.data).slice(0, 10);
+      return (!da || g >= da) && (!a || g <= a) && (!scelte || scelte.includes(m.categoria));
+    });
+    const tot = dentro.reduce((s, m) => s + m.importo, 0);
+    const perCat = {};
+    for (const m of dentro) perCat[m.categoria] = (perCat[m.categoria] || 0) + m.importo;
+    const righe = Object.entries(perCat).sort((x, y) => y[1] - x[1]);
+    const perMese = {};
+    for (const m of dentro) perMese[m.mese] = (perMese[m.mese] || 0) + m.importo;
+    const mesi = Object.entries(perMese).sort((x, y) => x[0] < y[0] ? 1 : -1);
+    const nMesi = mesi.length || 1;
+    const dataBella = t => { if (!t) return '…'; const [y, mm, dd] = t.split('-'); return `${Number(dd)} ${MESI[Number(mm) - 1].slice(0, 3)} ${y}`; };
+
+    let h = `<div class="testata"><span class="marchio">Bilancio</span>${statoSinc()}</div>${bannerProva()}${anya('')}
+      <div class="carta">
+        <div class="domanda" style="margin-top:0">Periodo</div>
+        <div class="scelte">${[['3m', 'Ultimi 3 mesi'], ['6m', 'Ultimi 6 mesi'], ['anno', 'Da inizio anno'], ['12m', 'Ultimi 12 mesi'], ['libero', 'Scelgo io']].map(([k, t]) =>
+          `<button class="scelta ${B.periodo === k ? 'attiva' : ''}" data-a="b-periodo" data-v="${k}">${t}</button>`).join('')}</div>
+        ${B.periodo === 'libero' ? `<div class="date-due"><label>Dal<input type="date" id="b-da" value="${esc(B.da)}"></label><label>Al<input type="date" id="b-a" value="${esc(B.a)}"></label></div>`
+          : `<p class="tenue piccolo">Dal ${dataBella(da)} al ${dataBella(a)}</p>`}
+        <div class="domanda">Categorie</div>
+        <div class="scelte"><button class="scelta ${!scelte ? 'attiva' : ''}" data-a="b-cat" data-v="">Tutte</button>
+          ${tutte.map(c => `<button class="scelta ${scelte && scelte.includes(c.nome) ? 'attiva' : ''}" data-a="b-cat" data-v="${esc(c.nome)}">${c.emoji} ${esc(c.nome)}</button>`).join('')}</div>
+      </div>`;
+
+    if (!dentro.length) return h + '<div class="carta vuoto"><p>Nessuna spesa in questo periodo con queste categorie.</p></div>';
+
+    h += `<div class="carta torta-carta">${torta(righe, tot)}
+      <div class="tenue piccolo" style="text-align:center">${dentro.length} ${dentro.length === 1 ? 'spesa' : 'spese'} · in media ${euro(tot / nMesi)} al mese</div></div>`;
+    const max = righe[0][1];
+    h += `<h2>Per categoria</h2><div class="carta">${righe.map(([nome, v], i) => {
+      const c = catPerNome(nome), pc = v / tot * 100;
+      return `<div class="barra-cat"><div class="riga"><span class="mini-torta" style="--pc:${pc.toFixed(1)}%;--col:${colore(nome)}" aria-hidden="true"></span>
+        <span class="cresce">${c ? c.emoji : '🏷️'} ${esc(nome)}</span><span class="tenue piccolo">${Math.round(pc)}%</span><b>${euro(v)}</b></div>
+        <div class="traccia"><div style="width:${Math.max(3, v / max * 100)}%;background:${colore(nome)}"></div></div></div>`;
+    }).join('')}</div>`;
+    h += `<h2>Mese per mese</h2><div class="carta">${mesi.map(([m, v]) => {
+      const pc = v / tot * 100;
+      return `<div class="riga mese-riga"><span class="mini-torta" style="--pc:${pc.toFixed(1)}%;--col:var(--accento)" aria-hidden="true"></span>
+        <span class="cresce" style="text-transform:capitalize">${esc(nomeMese(m))}</span><span class="tenue piccolo">${Math.round(pc)}%</span><b>${euro(v)}</b></div>`;
+    }).join('')}</div>`;
+    return h;
   }
 
   function vistaRiepilogo() {
@@ -920,9 +989,9 @@
       h += `<h2>Per categoria</h2><div class="carta">${righe.map(([nome, v]) => {
         const c = catPerNome(nome);
         const i = righe.findIndex(x => x[0] === nome), pc = v / tot * 100;
-        return `<div class="barra-cat"><div class="riga"><span class="mini-torta" style="--pc:${pc.toFixed(1)}%;--col:${coloreCat(i)}" aria-hidden="true"></span>
+        return `<div class="barra-cat"><div class="riga"><span class="mini-torta" style="--pc:${pc.toFixed(1)}%;--col:${colore(nome)}" aria-hidden="true"></span>
           <span class="cresce">${c ? c.emoji : '🏷️'} ${esc(nome)}</span><span class="tenue piccolo">${Math.round(pc)}%</span><b>${euro(v)}</b></div>
-          <div class="traccia"><div style="width:${Math.max(3, v / max * 100)}%;background:${coloreCat(i)}"></div></div></div>`;
+          <div class="traccia"><div style="width:${Math.max(3, v / max * 100)}%;background:${colore(nome)}"></div></div></div>`;
       }).join('')}</div>`;
     } else {
       h += '<div class="carta vuoto"><p>Nessuna spesa in questo mese.</p></div>';
@@ -1088,6 +1157,9 @@
   });
 
   $app.addEventListener('change', e => {
+    if (e.target.id === 'b-da' || e.target.id === 'b-a') {
+      S.bilancio[e.target.id === 'b-da' ? 'da' : 'a'] = e.target.value; salva(); disegna(); return;
+    }
     if (e.target.id !== 'tema-colore') return;
     S.temaColore = e.target.value; salva(); disegna();
   });
@@ -1252,6 +1324,17 @@
         try { await scriviRiepilogo(); avviso('Riepilogo del foglio rifatto.'); } catch (err) { errore(err); }
         return;
       case 'annulla-conferma': break;
+      case 'b-periodo': {
+        S.bilancio = S.bilancio || { periodo: '3m', da: '', a: '', cat: [] };
+        if (v === 'libero' && !S.bilancio.da) { const p = periodoPronto(S.bilancio.periodo) || periodoPronto('3m'); S.bilancio.da = p[0]; S.bilancio.a = p[1]; }
+        S.bilancio.periodo = v; salva(); break;
+      }
+      case 'b-cat': {
+        const B = S.bilancio;
+        if (!v) B.cat = [];
+        else B.cat = B.cat.includes(v) ? B.cat.filter(x => x !== v) : B.cat.concat(v);
+        salva(); break;
+      }
       case 'ricomincia':
         if (prima !== 'ricomincia') { conferma = 'ricomincia'; break; }
         S = nuovo(); salva(); vista = 'oggi'; passo = 0; modo = 'nuovo'; break;

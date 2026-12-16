@@ -363,3 +363,12 @@ button.carta.strada { display: grid; grid-template-columns: 44px 1fr; grid-templ
   background: conic-gradient(var(--col) 0 var(--pc), var(--linea) var(--pc) 100%); }
 .barra-cat .riga { gap: 10px; }
 .barra-cat .riga .tenue.piccolo { min-width: 34px; text-align: right; }
+
+/* ---------- 0.7: bilancio */
+.date-due { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.date-due label { margin: 0; font-size: 14px; }
+.date-due input { width: 100%; margin-top: 4px; padding: 11px 10px; font: inherit; border: 1px solid var(--linea); border-radius: 12px; background: var(--carta); color: var(--testo); }
+.mese-riga { padding: 9px 0; border-bottom: 1px solid var(--linea); gap: 10px; }
+.mese-riga:last-child { border-bottom: 0; }
+.mese-riga .tenue.piccolo { min-width: 34px; text-align: right; }
+.barra button { max-width: 130px; font-size: 11.5px; }
