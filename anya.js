@@ -269,6 +269,21 @@
       { requests: [{ deleteDimension: { range: { sheetId: F.movId, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } }] });
   }
 
+  /** Righe finite una colonna a destra (colonna A vuota, ID in B): le rimette a posto nel foglio. */
+  async function riparaSpostate(mov) {
+    const righe = (mov && mov.values) || [];
+    const data = [];
+    righe.forEach((x, i) => {
+      if (!x[0] && typeof x[1] === 'string' && /^[AP][a-z0-9]{6,}$/.test(x[1])) {
+        const giusta = x.slice(1, 12);
+        while (giusta.length < 11) giusta.push('');
+        righe[i] = giusta;
+        data.push({ range: `Movimenti!A${i + 2}:L${i + 2}`, values: [giusta.concat([''])] });
+      }
+    });
+    if (data.length) await google('POST', `${SHEETS}/${S.config.foglio.id}/values:batchUpdate`, { valueInputOption: 'RAW', data });
+  }
+
   // ------------------------------------------------------------------ sincronizzazione
   /** Invia la coda al foglio, poi rilegge foglio e impostazioni comuni. */
   async function sincronizza(forza) {
@@ -283,7 +298,10 @@
       while (S.coda.length) {
         const op = S.coda[0];
         if (op.op === 'aggiungi') {
-          await google('POST', `${SHEETS}/${F.id}/values/${enc('Movimenti!A:K')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: [op.riga] });
+          // appendCells scrive sempre dalla colonna A (l'"append" dei valori a volte sbagliava colonna)
+          const cella = v => (typeof v === 'number' ? { userEnteredValue: { numberValue: v } } : { userEnteredValue: { stringValue: String(v == null ? '' : v) } });
+          await google('POST', `${SHEETS}/${F.id}:batchUpdate`,
+            { requests: [{ appendCells: { sheetId: F.movId, rows: [{ values: op.riga.map(cella) }], fields: 'userEnteredValue' } }] });
         } else if (op.op === 'togli') {
           await cancellaRiga(op.id);
         } else if (op.op === 'config') {
@@ -294,8 +312,9 @@
         salva();
       }
       // 2) rileggi tutto (anche le spese dell'altro telefono)
-      const r = await google('GET', `${SHEETS}/${F.id}/values:batchGet?ranges=${enc('Movimenti!A2:K')}&ranges=${enc('Anya!A1')}&valueRenderOption=UNFORMATTED_VALUE`);
+      const r = await google('GET', `${SHEETS}/${F.id}/values:batchGet?ranges=${enc('Movimenti!A2:L')}&ranges=${enc('Anya!A1')}&valueRenderOption=UNFORMATTED_VALUE`);
       const [mov, conf] = r.valueRanges || [];
+      await riparaSpostate(mov);
       applicaConfig(conf && conf.values && conf.values[0] && conf.values[0][0]);
       const vecchi = Object.fromEntries(S.movimenti.map(m => [m.id, m]));
       // quello che e' stato fatto sul telefono MENTRE leggevo il foglio (ancora in coda) non va perso
