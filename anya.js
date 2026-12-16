@@ -1,5 +1,5 @@
 /* =====================================================================
- * ANYA - spese di casa senza fatica (prototipo 0.3)
+ * ANYA - spese di casa senza fatica (versione 0.4)
  *
  * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
  * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
@@ -18,6 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
+  const VERSIONE = '0.4';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -102,7 +103,7 @@
     const t = messaggio ? esc(messaggio.testo) : baseBolla;
     if (!t) return '<div id="bolla"></div>';
     const tasto = messaggio && messaggio.azione ? `<div class="bolla-tasto"><button class="piccolo-tasto" data-a="bolla-azione">↩️ ${esc(messaggio.azione)}</button></div>` : '';
-    return `<div id="bolla" class="anya${messaggio ? ' parla' : ''}"><div class="avatar">A</div><div class="fumetto">${t}${tasto}</div></div>`;
+    return `<div id="bolla" class="anya${messaggio ? ' parla' : ''}"><div class="avatar" aria-hidden="true"><span class="onde"></span><svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="anya-k"><circle cx="32" cy="32" r="32"/></clipPath></defs><g clip-path="url(#anya-k)"><rect width="64" height="64" style="fill:var(--accento)"/><path d="M14.5 35C13 18 22 9.5 32.5 9.5C44 9.5 52 18 50.5 35C49.8 44 48 50 45 54L20 54C17 50 15.2 44 14.5 35Z" fill="#E2B35C"/><rect x="28.5" y="42" width="7" height="9" rx="3" fill="#E9B998"/><path d="M8 66C10 55 19 50 32 50C45 50 54 55 56 66Z" style="fill:var(--biglietto)"/><path d="M27.5 50Q32 54.5 36.5 50Z" fill="#E9B998"/><ellipse cx="32" cy="32.5" rx="12.3" ry="13.8" fill="#F7D6BD"/><path d="M19.5 31C18.5 20 25.5 15 32.5 15C40 15 46.5 20 45.6 30.5C43 28.5 38.6 25.5 35.8 21.2C33 26.5 26.5 30 19.5 31Z" fill="#EBC46E"/><path d="M35.8 21.2C38 25 41.5 27.6 45.6 30.5" fill="none" stroke="#C9963F" stroke-width="1" stroke-linecap="round" opacity=".7"/><path d="M20 22C23 15.5 29 13.3 34 13.6" fill="none" stroke="#FFF3C9" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"/><path d="M24.6 29.6Q27 28.6 29.2 29.5M34.8 29.5Q37 28.6 39.4 29.6" fill="none" stroke="#B98A3E" stroke-width="1" stroke-linecap="round" opacity=".8"/><ellipse cx="27" cy="33.6" rx="1.65" ry="2.15" fill="#2A1A17"/><ellipse cx="37" cy="33.6" rx="1.65" ry="2.15" fill="#2A1A17"/><circle cx="27.6" cy="32.9" r=".6" fill="#fff"/><circle cx="37.6" cy="32.9" r=".6" fill="#fff"/><circle cx="24.2" cy="38.2" r="2.3" fill="#F29C93" opacity=".5"/><circle cx="39.8" cy="38.2" r="2.3" fill="#F29C93" opacity=".5"/><path d="M29.4 39.9Q32 42.3 34.6 39.9" fill="none" stroke="#B4544A" stroke-width="1.4" stroke-linecap="round"/><circle cx="44.6" cy="38" r="1.1" style="fill:var(--biglietto)"/></g></svg></div><div class="fumetto">${t}${tasto}</div></div>`;
   }
   /** aggiorna solo la vignetta, senza ridisegnare la pagina (non disturba chi sta scrivendo) */
   function aggiornaBolla() {
@@ -551,7 +552,29 @@
   }
 
   // ------------------------------------------------------------------ disegno
+  // ---------- tema (vale solo su questo telefono)
+  const TEMI = [
+    ['bottiglia', 'Bottiglia', '#1F6B52', '#FFE58A'],
+    ['mare', 'Mare', '#1D4E89', '#FFD6A5'],
+    ['lampone', 'Lampone', '#A3245A', '#FFE3A3'],
+    ['notte', 'Notte', '#7FD1B0', '#FFE58A'],
+  ];
+  function applicaTema() {
+    const r = document.documentElement;
+    r.dataset.tema = S.tema || 'bottiglia';
+    if (S.temaColore) r.style.setProperty('--accento', S.temaColore); else r.style.removeProperty('--accento');
+  }
+  function cartaTema() {
+    const t = S.tema || 'bottiglia';
+    return `<h2>Tema</h2><div class="carta"><div class="temi">${TEMI.map(([id, nome, a, b]) =>
+      `<button class="tema${t === id && !S.temaColore ? ' attiva' : ''}" data-a="tema" data-v="${id}" aria-pressed="${t === id && !S.temaColore}">
+        <span class="campione" style="background:${id === 'notte' ? '#16201C' : '#F4F6F3'}"><i style="background:${a}"></i><i style="background:${b}"></i></span>${nome}</button>`).join('')}
+      <label class="tema${S.temaColore ? ' attiva' : ''}"><span class="campione arcobaleno"><input type="color" id="tema-colore" value="${S.temaColore || '#1F6B52'}" aria-label="Scegli il colore"></span>Il tuo colore</label></div>
+      <p class="tenue piccolo">Cambia solo su questo telefono.</p></div>`;
+  }
+
   function disegna() {
+    applicaTema();
     if (!S.config || !S.config.pronto) { $app.innerHTML = configurazione(); return; }
     const corpo = vista === 'aggiungi' ? vistaAggiungi()
       : vista === 'impostazioni' ? vistaImpostazioni()
@@ -564,8 +587,13 @@
   const bannerProva = () => PROVA ? '<div class="prova-banner">Modalità prova nel browser: niente Google e niente notifiche vere.</div>' : '';
 
   function barra() {
-    const t = [['oggi', '🏠', 'Oggi'], ['riepilogo', '📊', 'Riepilogo'], ['impostazioni', '⚙️', 'Impostazioni']];
-    return `<nav class="barra">${t.map(([v, e, n]) => `<button class="${vista === v ? 'attiva' : ''}" data-a="vai" data-v="${v}"><span>${e}</span>${n}</button>`).join('')}</nav>`;
+    const ic = {
+      oggi: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/>',
+      riepilogo: '<path d="M5 20V12M12 20V5M19 20v-9"/>',
+      impostazioni: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+    };
+    const t = [['oggi', 'Oggi'], ['riepilogo', 'Il mese'], ['impostazioni', 'Impostazioni']];
+    return `<nav class="barra">${t.map(([v, n]) => `<button class="${vista === v ? 'attiva' : ''}" data-a="vai" data-v="${v}"${vista === v ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ic[v]}</svg>${n}</button>`).join('')}</nav>`;
   }
 
   function statoSinc() {
@@ -731,7 +759,7 @@
     if (WEB) h += `<button class="tasto grande-piu" data-a="vai" data-v="aggiungi">＋ Segna una spesa</button>`;
 
     h += `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Speso a ${MESI[oggi.getMonth()]}</div><div class="cifra">${euro(tot)}</div></div>
-      <span class="tenue">Riepilogo ›</span></button>`;
+      <span class="tenue">Il mese ›</span></button>`;
     if (partner()) h += cartaSaldo(true);
     if (!WEB) h += `<button class="tasto" data-a="vai" data-v="aggiungi">＋ Aggiungi una spesa a mano</button>`;
 
@@ -810,7 +838,7 @@
     const max = righe.length ? righe[0][1] : 1;
     const diff = totPrima ? Math.round((tot - totPrima) / totPrima * 100) : null;
 
-    let h = `<div class="testata"><span class="marchio">Riepilogo</span>${statoSinc()}</div>${bannerProva()}${anya('')}
+    let h = `<div class="testata"><span class="marchio">Il mese</span>${statoSinc()}</div>${bannerProva()}${anya('')}
       <div class="mesi"><button class="piccolo-tasto" data-a="mese" data-v="-1" aria-label="Mese prima">‹</button>
         <b>${nomeMese(m)}</b>
         <button class="piccolo-tasto" data-a="mese" data-v="1" ${m >= questo ? 'disabled' : ''} aria-label="Mese dopo">›</button></div>
@@ -857,11 +885,11 @@
     return `<div class="testata"><button class="piccolo-tasto" data-a="vai" data-v="oggi">← Indietro</button></div>
       ${anya('Quanto hai speso? Poi tocca la categoria e la segno.')}
       <div class="importo-grande"><span>€</span><input id="m-importo" type="text" inputmode="decimal" autocomplete="off" data-campo="m-importo" value="${esc(manuale.importo)}" placeholder="0,00"></div>
-      ${rec.length ? `<label>Dove? <span class="tenue">(tocca per scegliere)</span></label>
+      ${rec.length ? `<label>Dove? <span class="tenue">I negozi di recente</span></label>
         <div class="scelte">${rec.map(m => `<button class="scelta ${manuale.testo === m.negozio ? 'attiva' : ''}" data-a="m-recente" data-v="${esc(m.negozio)}">${m.emoji || ''} ${esc(m.negozio)}</button>`).join('')}</div>` : ''}
       <input id="m-testo" type="text" data-campo="m-testo" value="${esc(manuale.testo)}" placeholder="${rec.length ? 'oppure scrivi: pizzeria, farmacia…' : 'Dove o cosa? (facoltativo)'}" style="margin-top:8px">
       ${partner() ? `<label>Chi ha pagato</label><div class="scelte">${[io(), partner()].map(nm => `<button class="scelta ${manuale.chi === nm ? 'attiva' : ''}" data-a="m-chi" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : ''}
-      <label>Categoria <span class="tenue">— toccala e la segno</span></label>
+      <label>Categoria <span class="tenue">Toccala per salvare</span></label>
       <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'preferita' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${manuale.cat === x.id ? '⭐ ' : ''}${x.emoji} ${esc(x.nome)}</button>`).join('')}</div>`;
   }
 
@@ -903,6 +931,8 @@
           `<button class="scelta ${S.soglia === v ? 'attiva' : ''}" data-a="soglia" data-v="${v}">${t}</button>`).join('')}</div>
       </div>
 
+      ${cartaTema()}
+
       ${WEB ? cartaApplePay() : `<h2>Notifiche</h2>
       <div class="carta">
         <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce">Leggere le notifiche dei pagamenti</div>
@@ -925,7 +955,7 @@
         <p class="tenue piccolo">Cancella Anya da questo telefono. Il foglio nel Drive resta com'è.</p>
         <button class="tasto leggero" style="color:var(--attenzione)" data-a="ricomincia">${conferma === 'ricomincia' ? 'Sicuro? Tocca di nuovo' : 'Ricomincia da capo'}</button>
       </div>
-      <p class="tenue piccolo" style="text-align:center">Anya · prototipo 0.3${WEB ? " · web" : ""}</p>`;
+      <p class="tenue piccolo" style="text-align:center">Versione ${VERSIONE}${WEB ? " (iPhone)" : ""}</p>`;
   }
 
   // ------------------------------------------------------------------ categorie scritte dall'utente
@@ -984,6 +1014,10 @@
     if (campo === 'm-testo') manuale.testo = e.target.value;
   });
 
+  $app.addEventListener('change', e => {
+    if (e.target.id !== 'tema-colore') return;
+    S.temaColore = e.target.value; salva(); disegna();
+  });
   $app.addEventListener('click', async e => {
     const b = e.target.closest('[data-a]');
     if (!b || b.disabled) return;
@@ -1132,6 +1166,7 @@
         break;
       }
       case 'soglia': S.soglia = Number(v); salva(); break;
+      case 'tema': S.tema = v; S.temaColore = ''; salva(); break;
       case 'app-cambia': if (N) N.impostaApp(id, v); break;
       case 'apri-link': if (N && /^https:\/\/(www\.)?icloud\.com\//.test(v)) N.apriLink(v); return;
       case 'apri-foglio': if (N && S.config.foglio.url) N.apriLink(S.config.foglio.url); return;

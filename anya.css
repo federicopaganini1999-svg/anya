@@ -206,3 +206,113 @@ details.avanzato summary::-webkit-details-marker { display: none; }
 details.avanzato summary::after { content: '›'; float: right; font-size: 22px; color: var(--tenue); margin-top: -26px; transition: transform .15s; }
 details.avanzato[open] summary::after { transform: rotate(90deg); }
 details.avanzato .guida { border: 0; padding: 0; margin: 10px 0 0; }
+
+/* ================= 0.4: nuova veste (verde bottiglia + biglietto giallo di Anya) */
+:root {
+  --sfondo: #EDF1EC;
+  --carta: #FFFFFF;
+  --testo: #17231E;
+  --tenue: #5E6A64;
+  --linea: #D9E1DB;
+  --accento: #1F6B52;
+  --accento-chiaro: #DDEEE5;
+  --biglietto: #FFE58A;
+  --biglietto-ombra: #E9C94F;
+  --ok: #1F6B52;
+  --attenzione: #C4402B;
+  --raggio: 18px;
+}
+html, body { font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.cifra, .importo-grande input, .saldo, .grande-cifra { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.025em; }
+h2 { text-transform: none; letter-spacing: -0.01em; font-size: 17px; font-weight: 700; color: var(--testo); margin: 28px 2px 8px; }
+.marchio { color: var(--testo); font-size: 24px; letter-spacing: -0.03em; }
+
+/* carte: niente bordo, il bianco sul salvia basta */
+.carta { border: 0; box-shadow: 0 1px 0 var(--linea); }
+.carta.evidente { box-shadow: 0 0 0 2px var(--accento); }
+
+/* Anya parla su un biglietto giallo */
+.avatar { width: 38px; height: 38px; border-radius: 12px; background: var(--accento); color: var(--biglietto);
+  font-size: 22px; font-weight: 800; box-shadow: none; padding-bottom: 3px; }
+.fumetto { background: var(--biglietto); border: 0; border-radius: 4px 16px 16px 16px; color: #2E2A12;
+  box-shadow: 0 2px 0 var(--biglietto-ombra); }
+#bolla.parla .fumetto { border: 0; box-shadow: 0 2px 0 var(--biglietto-ombra), 0 10px 24px rgba(23, 35, 30, .14); }
+.fumetto .piccolo-tasto { color: #5A4A00; text-decoration: underline; text-underline-offset: 3px; }
+
+/* tasti */
+.tasto { border-radius: 14px; font-weight: 700; }
+.tasto.secondario { background: var(--accento-chiaro); color: var(--accento); }
+.scelta { border-radius: 999px; background: var(--carta); border-color: var(--linea); padding: 10px 15px; }
+.scelta.preferita { background: var(--biglietto); border-color: var(--biglietto-ombra); color: #2E2A12; }
+.scelta.attiva { background: var(--accento); border-color: var(--accento); }
+.grande-piu { font-size: 19px; padding: 18px; border-radius: 18px; box-shadow: 0 2px 0 #144A39; }
+.etichetta { background: var(--accento-chiaro); color: var(--accento); }
+input[type=text], input[type=number], input[type=email] { border-color: var(--linea); }
+input:focus, button:focus-visible { outline: 2px solid var(--accento); outline-offset: 2px; }
+
+/* il totale del mese: la cifra comanda */
+.totale .cifra { font-size: 34px; font-weight: 800; }
+.importo-grande { border-color: var(--accento); border-radius: 18px; }
+.importo-grande span { color: var(--accento); }
+.traccia { background: var(--sfondo); }
+
+/* barra in basso */
+.barra { background: rgba(255, 255, 255, .97); border-top: 1px solid var(--linea); padding-top: 4px; }
+.barra button { gap: 3px; font-size: 12px; font-weight: 600; color: var(--tenue); background: transparent; position: relative; padding-top: 8px; }
+.barra button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.barra button.attiva { background: transparent; color: var(--accento); font-weight: 700; }
+.barra button.attiva::before { content: ''; position: absolute; top: -4px; left: 35%; right: 35%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accento); }
+.barra button.attiva svg { stroke-width: 2.2; }
+.avviso button { color: var(--biglietto); }
+.passi span.fatto { background: var(--accento); }
+
+/* ---------- 0.4: temi */
+:root { --accento-chiaro: color-mix(in srgb, var(--accento) 15%, white); --accento-scuro: color-mix(in srgb, var(--accento) 70%, black); }
+.grande-piu { box-shadow: 0 2px 0 var(--accento-scuro); }
+:root[data-tema=mare] { --sfondo: #EEF2F7; --linea: #D9E0EA; --accento: #1D4E89; --biglietto: #FFD6A5; --biglietto-ombra: #EDB676; --tenue: #5D6878; }
+:root[data-tema=lampone] { --sfondo: #F6EFF1; --linea: #E8D9DE; --accento: #A3245A; --biglietto: #FFE3A3; --biglietto-ombra: #EBC66A; --tenue: #6E5F65; }
+:root[data-tema=notte] {
+  --sfondo: #101714; --carta: #1A2420; --testo: #E8EFEA; --tenue: #93A39A; --linea: #2A3731;
+  --accento: #7FD1B0; --accento-chiaro: color-mix(in srgb, var(--accento) 18%, #1A2420); --accento-scuro: color-mix(in srgb, var(--accento) 55%, black);
+  --biglietto: #FFE58A; --biglietto-ombra: #C9A93A; color-scheme: dark;
+}
+:root[data-tema=notte] .tasto:not(.secondario):not(.leggero), :root[data-tema=notte] .scelta.attiva { color: #0F1A15; }
+:root[data-tema=notte] .barra { background: rgba(26, 36, 32, .97); }
+:root[data-tema=notte] .avatar { color: #101714; }
+:root[data-tema=notte] .importo-grande input, :root[data-tema=notte] input { color: var(--testo); }
+.temi { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+.tema { display: flex; flex-direction: column; align-items: center; gap: 6px; background: transparent; padding: 6px 2px;
+  font-size: 13px; font-weight: 600; color: var(--testo); margin: 0; cursor: pointer; border-radius: 14px; }
+.campione { width: 64px; height: 44px; border-radius: 12px; display: flex; align-items: flex-end; justify-content: center; gap: 4px;
+  padding-bottom: 8px; box-shadow: inset 0 0 0 1px var(--linea); position: relative; overflow: hidden; }
+.campione i { width: 18px; height: 18px; border-radius: 6px; display: block; }
+.tema.attiva .campione { box-shadow: 0 0 0 3px var(--accento); }
+.campione.arcobaleno { background: conic-gradient(#e05a47, #f0c340, #4fb37d, #3c7dd9, #a14fd0, #e05a47); padding: 0; }
+.campione.arcobaleno input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; border: 0; }
+
+/* ---------- 0.4: il volto di Anya e l'effetto quando parla (come nell'app di casa) */
+.avatar { width: 46px; height: 46px; border-radius: 50%; padding: 0; background: transparent; position: relative; isolation: isolate;
+  box-shadow: 0 0 0 2px var(--sfondo), 0 0 0 3.5px var(--accento); }
+.avatar svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.avatar::before, .avatar::after, .avatar .onde::before, .avatar .onde::after { content: none; }
+.avatar .onde { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; z-index: -2; }
+#bolla.parla .avatar { animation: a-nucleo .55s ease-in-out 6 alternate; }
+#bolla.parla .avatar::before, #bolla.parla .avatar::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; z-index: -1; }
+#bolla.parla .avatar::before { inset: -9px; border: 2px dashed var(--accento); animation: a-gira 2.2s linear 2 forwards, a-spegni .4s ease-in 4.2s forwards; }
+#bolla.parla .avatar::after { inset: -5px; border: 1.5px solid transparent; border-top-color: var(--accento); border-bottom-color: var(--accento);
+  animation: a-gira 1s linear 4 reverse, a-spegni .4s ease-in 4s forwards; }
+#bolla.parla .avatar .onde::before, #bolla.parla .avatar .onde::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  border: 2px solid var(--accento); opacity: 0; animation: a-onda 1.6s ease-out 3; }
+#bolla.parla .avatar .onde::after { animation-delay: .8s; }
+@keyframes a-gira { to { transform: rotate(360deg); } }
+@keyframes a-spegni { to { opacity: 0; } }
+@keyframes a-onda { 0% { transform: scale(1); opacity: .8; } 100% { transform: scale(2.4); opacity: 0; } }
+@keyframes a-nucleo {
+  from { transform: scale(.95); box-shadow: 0 0 0 2px var(--sfondo), 0 0 0 3.5px var(--accento), 0 0 12px 2px color-mix(in srgb, var(--accento) 60%, transparent); }
+  to { transform: scale(1.06); box-shadow: 0 0 0 2px var(--sfondo), 0 0 0 3.5px var(--accento), 0 0 26px 8px color-mix(in srgb, var(--accento) 45%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bolla.parla .avatar, #bolla.parla .avatar::before, #bolla.parla .avatar::after, #bolla.parla .avatar .onde::before, #bolla.parla .avatar .onde::after { animation: none; }
+}
+:root[data-tema=notte] .avatar { color: inherit; }
