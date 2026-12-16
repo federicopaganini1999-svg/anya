@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.1';
+  const VERSIONE = '0.9.2';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -875,8 +875,12 @@
       const mie = passaggi().filter(t => t.da === io() || t.a === io());
       f += !mie.length ? ` Con ${esc(elenco(altri()))} siete pari.` : ' ' + mie.map(frasePassaggio).join(', ') + '.';
     }
-    if (!S.movimenti.length) f = WEB ? `Tutto pronto${chi}! Quando spendi qualcosa tocca <b>＋ Segna una spesa</b>: ci vogliono pochi secondi.`
-      : `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`;
+    if (!S.movimenti.length) {
+      // "ti chiedo io" solo se i pagamenti arrivano davvero da soli (notifiche su Android, comando Apple Pay su iPhone)
+      const automatici = WEB ? !!(N.comandoCollegato && N.comandoCollegato()) : !PROVA && N.ascoltoAttivo();
+      f = automatici ? `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`
+        : `Tutto pronto${chi}! Quando spendi qualcosa tocca <b>＋ Segna una spesa</b>: ci vogliono pochi secondi.`;
+    }
     return f;
   }
 
