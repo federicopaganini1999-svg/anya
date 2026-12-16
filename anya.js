@@ -298,12 +298,19 @@
       const [mov, conf] = r.valueRanges || [];
       applicaConfig(conf && conf.values && conf.values[0] && conf.values[0][0]);
       const vecchi = Object.fromEntries(S.movimenti.map(m => [m.id, m]));
-      S.movimenti = ((mov && mov.values) || []).filter(x => x[0]).map(x => {
+      // quello che e' stato fatto sul telefono MENTRE leggevo il foglio (ancora in coda) non va perso
+      const daAggiungere = new Set(S.coda.filter(o => o.op === 'aggiungi').map(o => o.id));
+      const daTogliere = new Set(S.coda.filter(o => o.op === 'togli').map(o => o.id));
+      const dalFoglio = ((mov && mov.values) || []).filter(x => x[0]).map(x => {
         const m = daRiga(x);
         const v = vecchi[m.id];
         if (v) { m.auto = v.auto; m.origine = v.origine; }   // cosa sa solo questo telefono
         return m;
-      }).sort((a, b) => (a.data < b.data ? 1 : -1));
+      });
+      const nelFoglio = new Set(dalFoglio.map(m => m.id));
+      S.movimenti = dalFoglio.concat(S.movimenti.filter(m => daAggiungere.has(m.id) && !nelFoglio.has(m.id)))
+        .filter(m => !daTogliere.has(m.id))
+        .sort((a, b) => (a.data < b.data ? 1 : -1));
       if (F.anno && F.anno !== new Date().getFullYear()) await scriviRiepilogo();
       S.ultimaSinc = Date.now();
       S.erroreSinc = '';
@@ -320,6 +327,8 @@
     sincInCorso = false;
     salva();
     disegna();
+    // e' arrivato qualcosa mentre aggiornavo? lo mando subito (se non c'e' un errore da sistemare)
+    if (S.coda.length && !S.erroreSinc) setTimeout(() => sincronizza(true), 300);
   }
 
   function applicaConfig(testo) {
