@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.8';
+  const VERSIONE = '0.9';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -54,7 +54,13 @@
   let vista = 'oggi';                 // oggi | riepilogo | aggiungi | impostazioni
   let passo = S.config && S.config.foglio ? 4 : 0;
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
-  let bozza = { nome: '', partner: '', categorie: CATEGORIE_BASE.filter(c => BASE_ATTIVE.includes(c.id)) };
+  let impostaAltri = [];
+  let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
+  let iconaNuova = '';
+  const ICONE = ['🛒', '🍽️', '☕', '🍕', '🍺', '⛽', '🚗', '🚌', '🅿️', '🏠', '💡', '💧', '🔥', '📱', '🌐', '💊', '🏥', '🦷', '🐶', '🐱',
+    '👶', '🧸', '🎉', '🎬', '🎮', '🎵', '📚', '🎓', '🎁', '👕', '👟', '💇', '💄', '🏋️', '⚽', '✈️', '🏖️', '🏨', '💼', '🧾',
+    '💳', '🏦', '🔧', '🧹', '🌱', '❤️', '🚬', '🛠️', '🗳️', '📦'];                // persone nelle impostazioni, mentre le modifichi
+  let bozza = { nome: '', partner: '', altriCampi: [''], categorie: CATEGORIE_BASE.filter(c => BASE_ATTIVE.includes(c.id)) };
   let manuale = { importo: '', testo: '', cat: null, chi: '' };
   let meseVisto = null;               // 'YYYY-MM' nel riepilogo
   let occupato = false;
@@ -77,7 +83,11 @@
   const cat = id => categorie().find(c => c.id === id);
   const catPerNome = nome => categorie().find(c => c.nome === nome);
   const io = () => (S.config && S.config.nome) || '';
-  const partner = () => (S.config && S.config.partner) || '';
+  /** Le altre persone con cui dividi (salvate come "Erica, Luca"). */
+  const altri = () => String((S.config && S.config.partner) || '').split(',').map(x => x.trim()).filter(Boolean);
+  const partner = () => altri().join(', ');                 // testo per le frasi; vuoto = spese solo tue
+  const gruppo = () => [io()].concat(altri()).filter(Boolean);
+  const elenco = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1];
 
   function quandoBreve(t) {
     const d = new Date(t), oggi = new Date();
@@ -189,7 +199,7 @@
   /** Quello che i telefoni condividono: persone e categorie (scheda nascosta "Anya", cella A1). */
   function configComune() {
     const c = S.config;
-    return { versione: 2, persone: [c.nome, c.partner].filter(Boolean), categorie: c.categorie };
+    return { versione: 2, persone: [c.nome].concat(altri()).filter(Boolean), categorie: c.categorie };
   }
 
   async function creaFoglio() {
@@ -370,7 +380,7 @@
       if (Array.isArray(c.categorie) && c.categorie.length) S.config.categorie = c.categorie;
       if (Array.isArray(c.persone)) {
         const altri = c.persone.filter(p => p && p !== S.config.nome);
-        if (c.persone.includes(S.config.nome)) S.config.partner = altri[0] || '';
+        if (c.persone.includes(S.config.nome)) S.config.partner = altri.join(', ');
       }
     } catch (e) { /* cella non valida: tengo quella locale */ }
   }
@@ -520,35 +530,63 @@
     const es = [['Conad', 31.8, 'spesa'], ['Farmacia', 12.5, 'salute'], ['Enel', 64, 'bollette'], ['Pizzeria Da Gino', 38, 'bar']][Math.floor(Math.random() * 4)];
     const c = cat(es[2]) || categorie()[0];
     const d = new Date();
-    S.movimenti.unshift({ id: 'P' + uid(), data: dataTesto(d), mese: meseDi(d), importo: es[1], negozio: es[0], categoria: c.nome, catId: c.id, emoji: c.emoji, chi: partner(), fonte: 'Google Wallet', tipo: 'spesa', diviso: c.comune !== false });
+    S.movimenti.unshift({ id: 'P' + uid(), data: dataTesto(d), mese: meseDi(d), importo: es[1], negozio: es[0], categoria: c.nome, catId: c.id, emoji: c.emoji, chi: altri()[0], fonte: 'Google Wallet', tipo: 'spesa', diviso: c.comune !== false });
     salva();
     disegna();
-    avviso(`${partner()} ha segnato ${euro(es[1])} da ${es[0]}.`);
+    avviso(`${altri()[0]} ha segnato ${euro(es[1])} da ${es[0]}.`);
   }
 
   // ------------------------------------------------------------------ conti
   const spese = lista => lista.filter(m => m.tipo !== 'pareggio');
 
-  /** Quanto l'altra persona deve a te (negativo = sei tu che devi). Spese "da dividere" a meta'. */
-  function saldo() {
-    const a = io(), b = partner();
-    let s = 0;
+  /** Quanto ognuno e' in credito (+) o in debito (-). Le spese "da dividere" valgono in parti uguali. */
+  function bilanci() {
+    const g = gruppo(), net = {};
+    g.forEach(p => { net[p] = 0; });
     for (const m of S.movimenti) {
-      if (m.tipo === 'pareggio') s += m.chi === a ? m.importo : m.chi === b ? -m.importo : 0;
-      else if (m.diviso) s += m.chi === a ? m.importo / 2 : m.chi === b ? -m.importo / 2 : 0;
+      if (!(m.chi in net)) continue;
+      if (m.tipo === 'pareggio') {
+        // chi salda paga a qualcuno: nella nota "a Erica"; con due persone e' l'altra
+        const a = String(m.nota || '').replace(/^a\s+/i, '').trim();
+        const a2 = a && a in net ? a : g.length === 2 ? g.find(p => p !== m.chi) : '';
+        if (!a2) continue;
+        net[m.chi] += m.importo; net[a2] -= m.importo;
+      } else if (m.diviso && g.length > 1) {
+        const q = m.importo / g.length;
+        g.forEach(p => { net[p] -= q; });
+        net[m.chi] += m.importo;
+      }
     }
-    return tondo(s);
+    for (const p in net) net[p] = tondo(net[p]);
+    return net;
   }
+  /** Chi deve dare quanto a chi, col minor numero di passaggi. */
+  function passaggi() {
+    const net = bilanci();
+    // in centesimi, cosi' i conti tornano al centesimo
+    const deb = Object.entries(net).map(([p, v]) => [p, -Math.round(v * 100)]).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+    const cre = Object.entries(net).map(([p, v]) => [p, Math.round(v * 100)]).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+    const out = [];
+    let i = 0, j = 0;
+    while (i < deb.length && j < cre.length) {
+      const x = Math.min(deb[i][1], cre[j][1]);
+      if (x > 0) out.push({ da: deb[i][0], a: cre[j][0], importo: x / 100 });
+      deb[i][1] -= x; cre[j][1] -= x;
+      if (!deb[i][1]) i++;
+      if (!cre[j][1]) j++;
+    }
+    return out;
+  }
+  /** Quanto gli altri devono a te in tutto (negativo = sei tu che devi). */
+  function saldo() { return bilanci()[io()] || 0; }
 
-  function pareggia() {
-    const s = saldo();
-    if (!s) return;
-    const debitore = s > 0 ? partner() : io();
+  function pareggia(da, a, importo) {
+    if (!da || !a || !importo) return;
     const d = new Date();
-    const m = { id: 'A' + uid(), data: dataTesto(d), mese: meseDi(d), importo: Math.abs(s), negozio: `${debitore} ha saldato`, categoria: PAREGGIO, catId: '', emoji: '🤝', chi: debitore, fonte: 'a mano', nota: '', tipo: 'pareggio', diviso: false };
+    const m = { id: 'A' + uid(), data: dataTesto(d), mese: meseDi(d), importo: tondo(importo), negozio: `${da} ha saldato ${a}`, categoria: PAREGGIO, catId: '', emoji: '🤝', chi: da, fonte: 'a mano', nota: 'a ' + a, tipo: 'pareggio', diviso: false };
     S.movimenti.unshift(m);
     inCoda({ op: 'aggiungi', id: m.id, riga: riga(m) });
-    avviso('Pari! Ho segnato il pareggio.', 'Annulla', () => togli(m));
+    avviso('Fatto! Ho segnato il pareggio.', 'Annulla', () => togli(m));
   }
 
   // ------------------------------------------------------------------ disegno
@@ -581,7 +619,7 @@
       : vista === 'riepilogo' ? vistaRiepilogo()
       : vista === 'bilancio' ? vistaBilancio()
       : vistaOggi();
-    $app.innerHTML = corpo + (vista === 'aggiungi' ? '' : barra());
+    $app.innerHTML = corpo + (vista === 'aggiungi' ? '' : (vista !== 'impostazioni' ? '<button class="tasto-piu" data-a="vai" data-v="aggiungi" aria-label="Segna una spesa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' : '') + barra());
   }
 
   const anya = testo => { baseBolla = testo || ''; return bolla(); };
@@ -667,8 +705,11 @@
         : 'Perfetto. Come ti chiami?');
       h += `<label for="nome">Il tuo nome</label>
         <input id="nome" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Fede" autocomplete="given-name">
-        ${bozza.insieme ? `<label for="partner">E l'altra persona?</label>
-        <input id="partner" type="text" data-campo="partner" value="${esc(bozza.partner)}" placeholder="es. Erica">` : ''}
+        ${bozza.insieme ? (() => { const l = (bozza.altriCampi = bozza.altriCampi || [bozza.partner || '']);
+          return `<label for="altro-0">${l.length > 1 ? 'E le altre persone?' : 'E l\'altra persona?'}</label>
+          ${l.map((x, i) => `<div class="riga campo-persona"><input id="altro-${i}" class="cresce" type="text" data-campo="altro-${i}" value="${esc(x)}" placeholder="${['es. Erica', 'es. Luca', 'es. Sara', 'es. Marco'][i % 4]}">
+            ${i ? `<button class="pillola rossa" data-a="via-persona" data-v="${i}" aria-label="Togli questa persona">✕</button>` : ''}</div>`).join('')}
+          <button class="tasto leggero aggiungi-persona" data-a="altra-persona">＋ Aggiungi un'altra persona</button>`; })() : ''}
         <button class="tasto" data-a="avanti">Avanti</button>
         <button class="tasto leggero" data-a="insieme" data-v="">${bozza.insieme ? 'Ho cambiato idea: solo io' : 'Indietro'}</button>`;
     } else if (passo === 2) {
@@ -684,11 +725,11 @@
         <button class="tasto" data-a="avanti" ${bozza.categorie.length < 2 ? 'disabled' : ''}>Avanti</button>
         <button class="tasto leggero" data-a="indietro">Indietro</button>`;
     } else if (passo === 3) {
-      h += anya('Ora creo il tuo <b>foglio spese</b> nel tuo Google Drive: è la tua copia di sicurezza e, se vuoi, il punto d\'incontro con il telefono di ' + (esc(bozza.partner.trim()) || 'chi vuoi') + '. Potrò vedere <b>solo i file che creo io</b>.');
+      h += anya('Ora creo il tuo <b>foglio spese</b> nel tuo Google Drive: è la tua copia di sicurezza e, se vuoi, il punto d\'incontro con il telefono di ' + (esc(bozza.partner.trim().replace(/, ([^,]*)$/, ' e $1')) || 'chi vuoi') + '. Potrò vedere <b>solo i file che creo io</b>.');
       h += `<button class="tasto" data-a="crea-foglio" ${occupato ? 'disabled' : ''}>${occupato ? 'Creo il foglio…' : 'Collega Google e crea il foglio'}</button>
         <button class="tasto leggero" data-a="indietro" ${occupato ? 'disabled' : ''}>Indietro</button>`;
     } else if (WEB) {
-      h += anya('Fatto! Quando spendi qualcosa, tocca <b>＋</b> e dimmi quanto e per cosa: bastano pochi secondi, al resto penso io (foglio, riepilogo' + (partner() ? ', conti con ' + esc(partner()) : '') + ').');
+      h += anya('Fatto! Quando spendi qualcosa, tocca <b>＋</b> e dimmi quanto e per cosa: bastano pochi secondi, al resto penso io (foglio, riepilogo' + (partner() ? ', conti con ' + esc(elenco(altri())) : '') + ').');
       h += '<div class="carta"><p class="tenue piccolo">Consiglio: aggiungi Anya alla schermata Home (Condividi → Aggiungi alla schermata Home), così la apri al volo.</p></div>';
       h += '<button class="tasto" data-a="fine">Iniziamo!</button>';
     } else {
@@ -774,11 +815,10 @@
         <button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button></div></div>`;
     }
     h += S.attesa.map(cartaPagamento).join('');
-    if (WEB) h += `<button class="tasto grande-piu" data-a="vai" data-v="aggiungi">＋ Segna una spesa</button>`;
+    h += `<button class="tasto grande-piu" data-a="vai" data-v="aggiungi">＋ Segna una spesa</button>`;
 
     h += cartaMese(oggi, delMese, tot);
     if (partner()) h += cartaSaldo(true);
-    if (!WEB) h += `<button class="tasto" data-a="vai" data-v="aggiungi">＋ Aggiungi una spesa a mano</button>`;
 
     if (S.movimenti.length) h += `<h2>Ultimi movimenti</h2><div class="carta">${righeMovimenti(S.movimenti.slice(0, 5))}
       ${S.movimenti.length > 5 ? '<button class="piccolo-tasto vedi-tutti" data-a="vai" data-v="riepilogo">Vedi tutti</button>' : ''}</div>`;
@@ -832,8 +872,8 @@
     if (ultimo) f += `; l'ultima spesa: ${euro(ultimo.importo)}${ultimo.negozio ? ' da ' + esc(ultimo.negozio) : ''} in ${esc(ultimo.categoria)}, ${esc(quandoBreve(quandoDi(ultimo)))}`;
     f += '.';
     if (partner()) {
-      const sa = saldo();
-      f += !sa ? ` Con ${esc(partner())} siete pari.` : sa > 0 ? ` ${esc(partner())} ti deve <b>${euro(sa)}</b>.` : ` Devi <b>${euro(-sa)}</b> a ${esc(partner())}.`;
+      const mie = passaggi().filter(t => t.da === io() || t.a === io());
+      f += !mie.length ? ` Con ${esc(elenco(altri()))} siete pari.` : ' ' + mie.map(frasePassaggio).join(', ') + '.';
     }
     if (!S.movimenti.length) f = WEB ? `Tutto pronto${chi}! Quando spendi qualcosa tocca <b>＋ Segna una spesa</b>: ci vogliono pochi secondi.`
       : `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`;
@@ -859,7 +899,7 @@
       return `<div class="carta evidente">${testa}
         <div class="domanda">${c ? c.emoji + ' ' + esc(c.nome) : ''}: chi ha pagato?</div>
         <div class="scelte">
-          ${[io(), partner()].map(nm => `<button class="scelta preferita" data-a="chi" data-id="${esc(p.id)}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}
+          ${gruppo().map(nm => `<button class="scelta preferita" data-a="chi" data-id="${esc(p.id)}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}
           <button class="scelta via" data-a="scelta-indietro" data-id="${esc(p.id)}">↩ Indietro</button>
         </div></div>`;
     }
@@ -871,17 +911,27 @@
         </div><div class="riga-pillole">${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
   }
 
+  /** "Erica ti deve 10 €" / "Devi 10 € a Erica" / "Luca deve 5 € a Erica". */
+  function frasePassaggio(t) {
+    if (t.a === io()) return `${esc(t.da)} ti deve <b>${euro(t.importo)}</b>`;
+    if (t.da === io()) return `Devi <b>${euro(t.importo)}</b> a ${esc(t.a)}`;
+    return `${esc(t.da)} deve <b>${euro(t.importo)}</b> a ${esc(t.a)}`;
+  }
   function cartaSaldo(breve) {
-    const s = saldo();
-    const testo = !s ? 'Siete pari 👌' : s > 0 ? `${esc(partner())} ti deve <b>${euro(s)}</b>` : `Devi <b>${euro(-s)}</b> a ${esc(partner())}`;
-    if (breve) return `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Conti con ${esc(partner())}</div><div class="saldo">${testo}</div></div><span class="tenue">›</span></button>`;
-    return `<div class="carta"><div class="tenue">Conti con ${esc(partner())}</div><div class="saldo grande-saldo">${testo}</div>
-      <p class="tenue piccolo">Le spese "da dividere" valgono a metà per ciascuno. Le categorie solo di chi paga si scelgono nelle impostazioni.</p>
-      ${s ? `<button class="tasto secondario" data-a="pareggia">${conferma === 'pareggia' ? `Confermi? ${esc(s > 0 ? partner() : io())} ha dato ${euro(Math.abs(s))}` : '🤝 Segna che avete pareggiato'}</button>` : ''}</div>`;
+    const tr = passaggi(), titolo = `Conti con ${esc(elenco(altri()))}`;
+    const testo = !tr.length ? (altri().length > 1 ? 'Siete tutti pari 👌' : 'Siete pari 👌') : tr.map(frasePassaggio).join('<br>');
+    if (breve) return `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">${titolo}</div><div class="saldo">${testo}</div></div><span class="tenue">›</span></button>`;
+    const parti = gruppo().length === 2 ? 'a metà per ciascuno' : `in parti uguali tra ${gruppo().length}`;
+    return `<div class="carta"><div class="tenue">${titolo}</div>
+      ${!tr.length ? `<div class="saldo grande-saldo">${testo}</div>` : tr.map((t, k) => `<div class="riga passaggio"><div class="cresce saldo">${frasePassaggio(t)}</div>
+        ${conferma === 'pareggia:' + k
+          ? `<span class="pillole"><button class="pillola piena-verde" data-a="pareggia" data-v="${k}">Confermo</button><button class="pillola neutra" data-a="annulla-conferma">Annulla</button></span>`
+          : `<button class="pillola verde" data-a="pareggia" data-v="${k}">🤝 Pagato</button>`}</div>`).join('')}
+      <p class="tenue piccolo">Le spese "da dividere" valgono ${parti}. Tocca "Pagato" quando qualcuno salda: lo segno io.</p></div>`;
   }
 
   // ---------- riepilogo
-  const COLORI_CAT = ['var(--accento)', '#E3A93B', '#D7684A', '#4F7CAC', '#9467B0', '#4FA39A', '#C0557D', '#8C9A55', '#7A6A58'];
+  const COLORI_CAT = ['var(--accento)', '#E3A93B', '#D7684A', '#4F7CAC', '#9467B0', '#4FA39A', '#C0557D', '#5B6C8F', '#A0705A'];
   const coloreCat = i => COLORI_CAT[i % COLORI_CAT.length];
   /** Ogni categoria ha sempre lo stesso colore, in tutte le schermate. */
   function colore(nome) {
@@ -901,7 +951,7 @@
         giro += l; return f;
       }).join('');
     return `<div class="torta"><svg viewBox="0 0 140 140" role="img" aria-label="Spese per categoria"><g transform="rotate(-90 70 70)">${fette}</g></svg>
-      <div class="torta-centro"><span class="tenue piccolo">Speso</span><b>${euro(tot)}</b></div></div>`;
+      <div class="torta-centro"><span class="tenue piccolo">Speso</span><b${euro(tot).length > 12 ? ' class="lunga"' : euro(tot).length > 9 ? ' class="media"' : ''}>${euro(tot)}</b></div></div>`;
   }
 
   // ---------- bilancio: somma delle spese tra due date, per le categorie scelte
@@ -1009,7 +1059,7 @@
         <b>${nomeMese(m)}</b>
         <button class="piccolo-tasto" data-a="mese" data-v="1" ${m >= questo ? 'disabled' : ''} aria-label="Mese dopo">›</button></div>
       <div class="carta torta-carta">${torta(righe, tot)}
-        <div class="tenue piccolo" style="text-align:center">${delMese.length} ${delMese.length === 1 ? 'spesa' : 'spese'}${diff === null ? '' : ` · ${diff > 0 ? '+' : ''}${diff}% rispetto a ${nomeMese(spostaMese(m, -1)).split(' ')[0]}`}</div></div>`;
+        <div class="tenue piccolo" style="text-align:center">${delMese.length} ${delMese.length === 1 ? 'spesa' : 'spese'}${diff === null ? '' : ` · ${diff >= 1000 ? 'più di 10 volte' : (diff > 0 ? '+' : '') + diff + '%'} rispetto a ${nomeMese(spostaMese(m, -1)).split(' ')[0]}`}</div></div>`;
 
     if (righe.length) {
       h += `<h2>Per categoria</h2><div class="carta">${righe.map(([nome, v]) => {
@@ -1024,7 +1074,7 @@
     }
 
     if (partner()) {
-      const chi = [io(), partner()].map(p => [p, delMese.filter(x => x.chi === p).reduce((s, x) => s + x.importo, 0)]);
+      const chi = gruppo().map(p => [p, delMese.filter(x => x.chi === p).reduce((s, x) => s + x.importo, 0)]);
       h += `<h2>Chi ha pagato</h2><div class="carta">${chi.map(([p, v]) => `<div class="riga" style="padding:6px 0"><span class="cresce">${esc(p)}</span><b>${euro(v)}</b></div>`).join('')}</div>`;
       h += cartaSaldo(false);
     }
@@ -1048,6 +1098,25 @@
     return out;
   }
 
+  function giornoBello(t) { const [y, mm, dd] = t.split('-').map(Number); return `${dd} ${MESI[mm - 1].slice(0, 3)}${y !== new Date().getFullYear() ? ' ' + y : ''}`; }
+  /** Calendario per scegliere il giorno di una spesa (non nel futuro). */
+  function calendarioGiorno() {
+    const oggiT = giornoTesto(new Date());
+    const cm = manuale.calMese || (manuale.giorno && manuale.giorno !== 'ieri' ? manuale.giorno : oggiT).slice(0, 7);
+    const [y, mm] = cm.split('-').map(Number);
+    const giorni = new Date(y, mm, 0).getDate(), vuoti = (new Date(y, mm - 1, 1).getDay() + 6) % 7;
+    let celle = '';
+    for (let i = 0; i < vuoti; i++) celle += '<span></span>';
+    for (let d = 1; d <= giorni; d++) {
+      const t = `${cm}-${String(d).padStart(2, '0')}`;
+      celle += `<button class="giorno${t === manuale.giorno ? ' inizio fine' : ''}${t === oggiT ? ' oggi' : ''}" data-a="m-giorno" data-v="${t}"${t > oggiT ? ' disabled' : ''}>${d}</button>`;
+    }
+    return `<div class="carta cal cal-piccolo">
+      <div class="cal-testa"><button class="piccolo-tasto" data-a="m-cal" data-v="-1" aria-label="Mese prima">‹</button><b>${MESI[mm - 1]} ${y}</b><button class="piccolo-tasto" data-a="m-cal" data-v="1" aria-label="Mese dopo" ${cm >= oggiT.slice(0, 7) ? 'disabled' : ''}>›</button></div>
+      <div class="cal-sett">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="cal-giorni">${celle}</div></div>`;
+  }
+
   function vistaAggiungi() {
     const rec = recenti();
     return `<div class="testata"><button class="piccolo-tasto" data-a="vai" data-v="oggi">← Indietro</button></div>
@@ -1056,7 +1125,11 @@
       ${rec.length ? `<label>Dove? <span class="tenue">I negozi di recente</span></label>
         <div class="scelte">${rec.map(m => `<button class="scelta ${manuale.testo === m.negozio ? 'attiva' : ''}" data-a="m-recente" data-v="${esc(m.negozio)}">${m.emoji || ''} ${esc(m.negozio)}</button>`).join('')}</div>` : ''}
       <input id="m-testo" type="text" data-campo="m-testo" value="${esc(manuale.testo)}" placeholder="${rec.length ? 'oppure scrivi: pizzeria, farmacia…' : 'Dove o cosa? (facoltativo)'}" style="margin-top:8px">
-      ${partner() ? `<label>Chi ha pagato</label><div class="scelte">${[io(), partner()].map(nm => `<button class="scelta ${manuale.chi === nm ? 'attiva' : ''}" data-a="m-chi" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : ''}
+      <label>Quando?</label>
+      <div class="scelte">${[['', 'Adesso'], ['ieri', 'Ieri']].map(([k, t]) => `<button class="scelta ${manuale.giorno === k ? 'attiva' : ''}" data-a="m-quando" data-v="${k}">${t}</button>`).join('')}
+        <button class="scelta ${manuale.giorno && manuale.giorno !== 'ieri' ? 'attiva' : ''}" data-a="m-quando" data-v="altro">${manuale.giorno && manuale.giorno !== 'ieri' ? '📅 ' + giornoBello(manuale.giorno) : '📅 Altro giorno'}</button></div>
+      ${manuale.apriCal ? calendarioGiorno() : ''}
+      ${partner() ? `<label>Chi ha pagato</label><div class="scelte">${gruppo().map(nm => `<button class="scelta ${manuale.chi === nm ? 'attiva' : ''}" data-a="m-chi" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : ''}
       <label>Categoria <span class="tenue">Toccala per salvare</span></label>
       <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'preferita' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${manuale.cat === x.id ? '⭐ ' : ''}${x.emoji} ${esc(x.nome)}</button>`).join('')}</div>`;
   }
@@ -1068,14 +1141,18 @@
     try { app = N ? JSON.parse(N.elencoApp() || '{}') : {}; } catch (e) { app = {}; }
     const chiavi = Object.keys(app);
     const ascolto = PROVA || N.ascoltoAttivo();
+    if (!impostaAltri.length) impostaAltri = altri().length ? altri() : [''];
     return `<div class="testata"><span class="marchio">Impostazioni</span>${statoSinc()}</div>${bannerProva()}${anya('')}
 
       <h2>Persone</h2>
       <div class="carta">
         <label for="s-nome" style="margin-top:0">Il tuo nome</label><input id="s-nome" type="text" value="${esc(c.nome)}">
-        <label for="s-partner">Con chi dividi le spese</label><input id="s-partner" type="text" value="${esc(c.partner)}" placeholder="vuoto = solo tue">
+        <label for="s-altro-0">Con chi dividi le spese</label>
+        ${(impostaAltri.length ? impostaAltri : ['']).map((x, i) => `<div class="riga campo-persona"><input id="s-altro-${i}" class="cresce" type="text" data-campo="s-altro-${i}" value="${esc(x)}" placeholder="${i ? 'un\'altra persona' : 'vuoto = spese solo tue'}">
+          ${impostaAltri.length > 1 || (impostaAltri[0] || '').trim() ? `<button class="pillola rossa" data-a="s-via-persona" data-v="${i}" aria-label="Togli questa persona">✕</button>` : ''}</div>`).join('')}
+        <button class="tasto leggero aggiungi-persona" data-a="s-altra-persona">＋ Aggiungi una persona</button>
         <button class="tasto secondario" data-a="salva-nomi">Salva</button>
-        ${c.partner && !c.unito ? `<label for="s-email">Invita ${esc(c.partner)} sul suo telefono</label>
+        ${c.partner && !c.unito ? `<label for="s-email">Invita ${esc(elenco(altri()))} ${altri().length > 1 ? 'sui loro telefoni' : 'sul suo telefono'}</label>
           <input id="s-email" type="email" placeholder="la sua email Google (Gmail)">
           <button class="tasto" data-a="invita" ${occupato ? 'disabled' : ''}>${occupato ? 'Invio…' : 'Condividi il foglio e invita'}</button>
           <p class="tenue piccolo">Gli arriva un'email da Google. Poi installa Anya e tocca "Ho già un foglio".</p>` : ''}
@@ -1084,12 +1161,14 @@
 
       <h2>Categorie</h2>
       <div class="carta">
-        ${c.categorie.map(x => `<div class="movimento"><div class="emoji">${x.emoji}</div><div class="cresce">${esc(x.nome)}
+        ${c.categorie.map(x => `<div class="movimento"><button class="emoji icona-cambia${iconaAperta === x.id ? ' aperta' : ''}" data-a="icona-apri" data-v="${esc(x.id)}" aria-label="Cambia l'icona di ${esc(x.nome)}">${x.emoji}</button><div class="cresce">${esc(x.nome)}
             ${c.partner ? `<div><button class="piccolo-tasto" style="padding:2px 0" data-a="cat-comune" data-v="${esc(x.id)}">${x.comune !== false ? '👥 da dividere' : '👤 solo di chi paga'}</button></div>` : ''}</div>
-          ${pilloleCancella('cat:' + x.id, `data-a="cat-togli" data-v="${esc(x.id)}"`)}</div>`).join('')}
-        <div class="riga" style="margin-top:10px"><input id="s-nuova-cat" class="cresce" type="text" placeholder="es. 🐶 Johnny  oppure  Palestra">
+          ${pilloleCancella('cat:' + x.id, `data-a="cat-togli" data-v="${esc(x.id)}"`)}</div>${iconaAperta === x.id ? sceltaIcona(x.emoji) : ''}`).join('')}
+        <div class="riga" style="margin-top:10px"><button class="emoji icona-cambia nuova${iconaAperta === 'nuova' ? ' aperta' : ''}" data-a="icona-apri" data-v="nuova" aria-label="Scegli l'icona">${iconaNuova || '＋'}</button>
+          <input id="s-nuova-cat" class="cresce" type="text" placeholder="Nuova categoria, es. Palestra">
           <button class="tasto secondario" style="width:auto;margin:0" data-a="cat-aggiungi">Aggiungi</button></div>
-        <p class="tenue piccolo">Valgono su tutti i telefoni collegati. Le spese già segnate restano col nome vecchio.</p>
+        ${iconaAperta === 'nuova' ? sceltaIcona(iconaNuova) : ''}
+        <p class="tenue piccolo">Tocca l'icona di una categoria per cambiarla. Valgono su tutti i telefoni collegati. Le spese già segnate restano col nome vecchio.</p>
       </div>
 
       <h2>Impara da sola</h2>
@@ -1112,7 +1191,7 @@
 
       <h2>Foglio Google</h2>
       <div class="carta">
-        <p class="tenue piccolo">È la copia di sicurezza${c.partner ? ' e il punto d\'incontro con il telefono di ' + esc(c.partner) : ''}. Non serve aprirlo, ma è tuo.</p>
+        <p class="tenue piccolo">È la copia di sicurezza${c.partner ? ' e il punto d\'incontro con il telefono di ' + esc(elenco(altri())) : ''}. Non serve aprirlo, ma è tuo.</p>
         ${c.foglio && c.foglio.url ? '<button class="tasto secondario" data-a="apri-foglio">📄 Apri il foglio</button>' : ''}
         <button class="tasto secondario" data-a="sinc">↻ Aggiorna adesso</button>
         <button class="tasto leggero" data-a="rifai-riepilogo">Rifai la scheda Riepilogo del foglio</button>
@@ -1127,6 +1206,11 @@
   }
 
   // ------------------------------------------------------------------ categorie scritte dall'utente
+  function sceltaIcona(attuale) {
+    return `<div class="griglia-icone" role="group" aria-label="Scegli un'icona">${ICONE.map(e =>
+      `<button class="${e === attuale ? 'scelta-icona' : ''}" data-a="icona-scegli" data-v="${e}">${e}</button>`).join('')}</div>`;
+  }
+
   function categoriaDaTesto(t) {
     t = (t || '').trim();
     if (!t) return null;
@@ -1178,9 +1262,39 @@
     const campo = e.target.dataset.campo;
     if (!campo) return;
     if (campo === 'nome' || campo === 'partner') bozza[campo] = e.target.value;
-    if (campo === 'm-importo') manuale.importo = e.target.value;
+    if (/^altro-\d+$/.test(campo)) { bozza.altriCampi[Number(campo.slice(6))] = e.target.value; bozza.partner = bozza.altriCampi.map(x => x.trim()).filter(Boolean).join(', '); }
+    if (/^s-altro-\d+$/.test(campo)) impostaAltri[Number(campo.slice(8))] = e.target.value;
+    if (campo === 'm-importo') {
+      // solo cifre e una virgola, al massimo due decimali
+      let t = e.target.value.replace(/\./g, ',').replace(/[^\d,]/g, '');
+      const i = t.indexOf(',');
+      if (i >= 0) t = t.slice(0, i + 1) + t.slice(i + 1).replace(/,/g, '').slice(0, 2);
+      if (t.length > 9 && i < 0) t = t.slice(0, 9);
+      if (t !== e.target.value) e.target.value = t;
+      manuale.importo = t;
+    }
     if (campo === 'm-testo') manuale.testo = e.target.value;
   });
+
+  // scorrere col dito nel mese: verso sinistra il mese dopo, verso destra quello prima
+  let tocco = null;
+  $app.addEventListener('touchstart', e => {
+    if (vista !== 'riepilogo' || e.touches.length !== 1 || e.target.closest('input, .cal')) { tocco = null; return; }
+    tocco = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  $app.addEventListener('touchend', e => {
+    if (!tocco || vista !== 'riepilogo') return;
+    const dx = e.changedTouches[0].clientX - tocco.x, dy = e.changedTouches[0].clientY - tocco.y, dt = Date.now() - tocco.t;
+    tocco = null;
+    if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 700) return;
+    const ora = meseDi(new Date()), m = meseVisto || ora, nuovo = spostaMese(m, dx < 0 ? 1 : -1);
+    if (nuovo > ora) return;
+    meseVisto = nuovo; disegna();
+    const c = $app.querySelector('.mesi');
+    $app.classList.remove('scorri-sx', 'scorri-dx'); void $app.offsetWidth;
+    $app.classList.add(dx < 0 ? 'scorri-sx' : 'scorri-dx');
+    if (c) c.setAttribute('aria-live', 'polite');
+  }, { passive: true });
 
   $app.addEventListener('change', e => {
     if (e.target.id === 'b-da' || e.target.id === 'b-a') {
@@ -1200,10 +1314,15 @@
     switch (a) {
       // --- configurazione
       case 'inizia': modo = v; passo = 1; break;
-      case 'insieme': bozza.insieme = v === 'si' ? true : v === 'no' ? false : undefined; if (v === '') bozza.partner = ''; break;
+      case 'altra-persona': bozza.altriCampi.push(''); disegna(); { const i = document.getElementById('altro-' + (bozza.altriCampi.length - 1)); if (i) i.focus(); } return;
+      case 'via-persona': bozza.altriCampi.splice(Number(v), 1); bozza.partner = bozza.altriCampi.map(x => x.trim()).filter(Boolean).join(', '); break;
+      case 's-altra-persona': impostaAltri.push(''); disegna(); { const i = document.getElementById('s-altro-' + (impostaAltri.length - 1)); if (i) i.focus(); } return;
+      case 's-via-persona': impostaAltri.splice(Number(v), 1); break;
+      case 'insieme': bozza.insieme = v === 'si' ? true : v === 'no' ? false : undefined; if (v === '') { bozza.partner = ''; bozza.altriCampi = ['']; } break;
       case 'avanti':
         if (passo === 1 && !bozza.nome.trim()) { avviso('Dimmi almeno il tuo nome 🙂'); return; }
         if (passo === 1 && bozza.insieme && !String(bozza.partner || '').trim()) { avviso('Come si chiama l\'altra persona?'); return; }
+        if (passo === 1 && bozza.insieme && bozza.partner.split(',').map(x => x.trim().toLowerCase()).includes(bozza.nome.trim().toLowerCase())) { avviso('Il tuo nome c\'è già: scrivi gli altri.'); return; }
         if (passo === 1 && !bozza.insieme) bozza.partner = '';
         passo++; break;
       case 'indietro':
@@ -1238,7 +1357,7 @@
         if (!nome) { avviso('Scrivi il tuo nome.'); return; }
         const pers = S.config.persone || [];
         S.config.nome = nome;
-        S.config.partner = pers.find(x => x !== nome) || '';
+        S.config.partner = pers.filter(x => x && x !== nome).join(', ');
         if (!pers.includes(nome)) { S.config.persone = pers.concat(nome); S.coda.push({ op: 'config' }); }
         passo = 4; salva(); break;
       }
@@ -1269,16 +1388,20 @@
       case 'simula': simula(); return;
       case 'simula-partner': simulaPartner(); return;
       case 'sinc': S.erroreSinc = ''; await sincronizza(true); return;
-      case 'pareggia':
-        if (prima !== 'pareggia') { conferma = 'pareggia'; break; }
-        pareggia(); break;
+      case 'pareggia': {
+        if (prima !== 'pareggia:' + v) { conferma = 'pareggia:' + v; break; }
+        const t = passaggi()[Number(v)];
+        if (t) pareggia(t.da, t.a, t.importo);
+        break;
+      }
 
       // --- navigazione
       case 'vai':
         vista = v || 'oggi';
-        if (vista === 'aggiungi') manuale = { importo: '', testo: '', cat: null, chi: io() };
+        if (vista === 'aggiungi') manuale = { importo: '', testo: '', cat: null, chi: io(), giorno: '', calMese: '' };
         if (vista === 'aggiungi') { disegna(); const i = document.getElementById('m-importo'); if (i) i.focus(); return; }
         if (vista === 'riepilogo') meseVisto = meseDi(new Date());
+        if (vista === 'impostazioni') impostaAltri = altri().length ? altri() : [''];
         window.scrollTo(0, 0);
         if (vista !== 'aggiungi') sincronizza();
         break;
@@ -1294,6 +1417,11 @@
         break;
       }
       case 'm-chi': manuale.chi = v; break;
+      case 'm-quando':
+        if (v === 'altro') { manuale.apriCal = !manuale.apriCal; break; }
+        manuale.giorno = v; manuale.apriCal = false; break;
+      case 'm-cal': { const cm = manuale.calMese || (manuale.giorno && manuale.giorno !== 'ieri' ? manuale.giorno : giornoTesto(new Date())).slice(0, 7); manuale.calMese = spostaMese(cm, Number(v)); break; }
+      case 'm-giorno': manuale.giorno = v === giornoTesto(new Date()) ? '' : v; manuale.apriCal = false; break;
       case 'm-cat':
       case 'm-segna': {
         if (a === 'm-cat') manuale.cat = v;
@@ -1301,7 +1429,10 @@
         if (!(imp > 0)) { avviso('Scrivi quanto hai speso.'); return; }
         if (!manuale.cat) { avviso('Scegli una categoria.'); return; }
         vista = 'oggi';
-        segna({ id: uid(), quando: Date.now(), importo: imp, negozio: manuale.testo.trim(), fonte: 'a mano', fidata: true },
+        let quando = Date.now();
+        if (manuale.giorno === 'ieri') quando -= 86400e3;
+        else if (manuale.giorno) { const [y, mm, dd] = manuale.giorno.split('-').map(Number); quando = new Date(y, mm - 1, dd, 12, 0).getTime(); }
+        segna({ id: uid(), quando, importo: Math.round(imp * 100) / 100, negozio: manuale.testo.trim(), fonte: 'a mano', fidata: true },
           manuale.cat, partner() ? manuale.chi : '', false);
         return;
       }
@@ -1310,7 +1441,8 @@
       case 'salva-nomi': {
         const vecchio = S.config.nome;
         S.config.nome = document.getElementById('s-nome').value.trim() || vecchio;
-        S.config.partner = document.getElementById('s-partner').value.trim();
+        S.config.partner = impostaAltri.map(x => x.trim()).filter(x => x && x !== S.config.nome).filter((x, i, l) => l.indexOf(x) === i).join(', ');
+        impostaAltri = altri();
         configCambiata(); avviso('Salvato.'); break;
       }
       case 'invita': {
@@ -1330,9 +1462,18 @@
         if (prima !== 'cat:' + v) { conferma = 'cat:' + v; break; }
         S.config.categorie = S.config.categorie.filter(c => c.id !== v);
         configCambiata(); break;
+      case 'icona-apri': iconaAperta = iconaAperta === v ? null : v; break;
+      case 'icona-scegli': {
+        if (iconaAperta === 'nuova') { iconaNuova = v; iconaAperta = null; break; }
+        const c = S.config.categorie.find(x => x.id === iconaAperta);
+        iconaAperta = null;
+        if (c) { c.emoji = v; configCambiata(); }
+        break;
+      }
       case 'cat-aggiungi': {
         const c = categoriaDaTesto(document.getElementById('s-nuova-cat').value);
-        if (!c) return;
+        if (!c) { avviso('Scrivi il nome della categoria.'); return; }
+        if (iconaNuova) { c.emoji = iconaNuova; iconaNuova = ''; }
         S.config.categorie.push(c);
         configCambiata(); break;
       }
