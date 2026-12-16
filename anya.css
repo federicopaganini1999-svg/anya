@@ -372,3 +372,36 @@ button.carta.strada { display: grid; grid-template-columns: 44px 1fr; grid-templ
 .mese-riga:last-child { border-bottom: 0; }
 .mese-riga .tenue.piccolo { min-width: 34px; text-align: right; }
 .barra button { max-width: 130px; font-size: 11.5px; }
+
+/* ---------- 0.8: piccolo calendario del bilancio */
+.cal { margin-top: 12px; }
+.cal-scelta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.cal-scelta span { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 12px; background: var(--sfondo); border: 1.5px solid transparent; }
+.cal-scelta span.attesa { border-color: var(--accento); }
+.cal-scelta small { font-size: 12px; color: var(--tenue); }
+.cal-scelta b { font-size: 16px; }
+.cal-testa { display: flex; align-items: center; justify-content: space-between; text-transform: capitalize; }
+.cal-testa .piccolo-tasto { font-size: 22px; padding: 2px 14px; }
+.cal-sett, .cal-giorni { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.cal-sett span { font-size: 12px; color: var(--tenue); padding: 6px 0 4px; font-weight: 600; }
+.cal-giorni { row-gap: 3px; }
+.giorno { height: 38px; background: transparent; color: var(--testo); font-size: 15px; border-radius: 0; font-variant-numeric: tabular-nums; }
+.giorno.oggi { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.giorno.dentro { background: var(--accento-chiaro); }
+.giorno.inizio, .giorno.fine { background: var(--accento); color: #fff; font-weight: 700; border-radius: 12px; }
+.giorno.inizio:not(.fine) { border-radius: 12px 0 0 12px; }
+.giorno.fine:not(.inizio) { border-radius: 0 12px 12px 0; }
+:root[data-tema=notte] .giorno.inizio, :root[data-tema=notte] .giorno.fine { color: #0F1A15; }
+.cal-aiuto { text-align: center; margin: 8px 0 0; }
+
+/* ---------- 0.8: categorie del bilancio come icone che si illuminano */
+.icone-cat { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px 6px; }
+.icona-cat { display: flex; flex-direction: column; align-items: center; gap: 5px; background: transparent; padding: 0; min-width: 0; }
+.icona-cat span { width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; font-size: 26px;
+  background: var(--sfondo); box-shadow: inset 0 0 0 1.5px var(--linea); transition: box-shadow .2s ease, background .2s ease; }
+.icona-cat small { font-size: 11.5px; color: var(--tenue); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icona-cat.accesa span { background: color-mix(in srgb, var(--col) 12%, var(--carta));
+  box-shadow: inset 0 0 0 2.5px var(--col), 0 0 14px 2px color-mix(in srgb, var(--col) 55%, transparent); }
+.icona-cat.accesa small { color: var(--testo); font-weight: 700; }
+.icona-cat span { color: var(--accento); font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { .icona-cat span { transition: none; } }

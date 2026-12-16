@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.7';
+  const VERSIONE = '0.8';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -914,6 +914,31 @@
     if (k === '12m') return [giornoTesto(new Date(oggi.getFullYear(), oggi.getMonth() - 11, 1)), a];
     return null;
   }
+  /** Piccolo calendario: primo tocco = dal, secondo tocco = al. */
+  function calendarioPeriodo(B) {
+    const oggiT = giornoTesto(new Date());
+    const cm = B.calMese || (B.da || oggiT).slice(0, 7);
+    const [y, mm] = cm.split('-').map(Number);
+    const primo = new Date(y, mm - 1, 1), giorni = new Date(y, mm, 0).getDate();
+    const vuoti = (primo.getDay() + 6) % 7;           // lunedi' per primo
+    const breve = t => { if (!t) return '—'; const [, m2, d2] = t.split('-'); return `${Number(d2)} ${MESI[Number(m2) - 1].slice(0, 3)}`; };
+    let celle = '';
+    for (let i = 0; i < vuoti; i++) celle += '<span></span>';
+    for (let d = 1; d <= giorni; d++) {
+      const t = `${cm}-${String(d).padStart(2, '0')}`;
+      const fine = B.a || B.da;
+      const cls = [t === B.da ? 'inizio' : '', t === fine ? 'fine' : '', B.da && B.a && t > B.da && t < B.a ? 'dentro' : '', t === oggiT ? 'oggi' : ''].filter(Boolean).join(' ');
+      celle += `<button class="giorno ${cls}" data-a="b-giorno" data-v="${t}" aria-label="${d} ${MESI[mm - 1]}"${t === B.da || t === B.a ? ' aria-pressed="true"' : ''}>${d}</button>`;
+    }
+    return `<div class="cal">
+      <div class="cal-scelta"><span class="${!B.da ? 'attesa' : ''}"><small>Dal</small><b>${breve(B.da)}</b></span><span class="${B.da && !B.a ? 'attesa' : ''}"><small>Al</small><b>${breve(B.a)}</b></span></div>
+      <div class="cal-testa"><button class="piccolo-tasto" data-a="b-cal" data-v="-1" aria-label="Mese prima">‹</button><b>${MESI[mm - 1]} ${y}</b><button class="piccolo-tasto" data-a="b-cal" data-v="1" aria-label="Mese dopo">›</button></div>
+      <div class="cal-sett">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="cal-giorni">${celle}</div>
+      <p class="tenue piccolo cal-aiuto">${!B.da || B.a ? 'Tocca il primo giorno, poi l\'ultimo.' : 'Ora tocca l\'ultimo giorno.'}</p>
+    </div>`;
+  }
+
   function vistaBilancio() {
     if (!S.bilancio) S.bilancio = { periodo: '3m', da: '', a: '', cat: [] };
     const B = S.bilancio;
@@ -939,11 +964,12 @@
         <div class="domanda" style="margin-top:0">Periodo</div>
         <div class="scelte">${[['3m', 'Ultimi 3 mesi'], ['6m', 'Ultimi 6 mesi'], ['anno', 'Da inizio anno'], ['12m', 'Ultimi 12 mesi'], ['libero', 'Scelgo io']].map(([k, t]) =>
           `<button class="scelta ${B.periodo === k ? 'attiva' : ''}" data-a="b-periodo" data-v="${k}">${t}</button>`).join('')}</div>
-        ${B.periodo === 'libero' ? `<div class="date-due"><label>Dal<input type="date" id="b-da" value="${esc(B.da)}"></label><label>Al<input type="date" id="b-a" value="${esc(B.a)}"></label></div>`
+        ${B.periodo === 'libero' ? calendarioPeriodo(B)
           : `<p class="tenue piccolo">Dal ${dataBella(da)} al ${dataBella(a)}</p>`}
         <div class="domanda">Categorie</div>
-        <div class="scelte"><button class="scelta ${!scelte ? 'attiva' : ''}" data-a="b-cat" data-v="">Tutte</button>
-          ${tutte.map(c => `<button class="scelta ${scelte && scelte.includes(c.nome) ? 'attiva' : ''}" data-a="b-cat" data-v="${esc(c.nome)}">${c.emoji} ${esc(c.nome)}</button>`).join('')}</div>
+        <div class="icone-cat"><button class="icona-cat${!scelte ? ' accesa' : ''}" style="--col:var(--accento)" data-a="b-cat" data-v="" aria-pressed="${!scelte}"><span>✦</span><small>Tutte</small></button>
+          ${tutte.map(c => { const on = !!(scelte && scelte.includes(c.nome));
+            return `<button class="icona-cat${on ? ' accesa' : ''}" style="--col:${colore(c.nome)}" data-a="b-cat" data-v="${esc(c.nome)}" aria-pressed="${on}" aria-label="${esc(c.nome)}"><span>${c.emoji}</span><small>${esc(c.nome)}</small></button>`; }).join('')}</div>
       </div>`;
 
     if (!dentro.length) return h + '<div class="carta vuoto"><p>Nessuna spesa in questo periodo con queste categorie.</p></div>';
@@ -1327,7 +1353,19 @@
       case 'b-periodo': {
         S.bilancio = S.bilancio || { periodo: '3m', da: '', a: '', cat: [] };
         if (v === 'libero' && !S.bilancio.da) { const p = periodoPronto(S.bilancio.periodo) || periodoPronto('3m'); S.bilancio.da = p[0]; S.bilancio.a = p[1]; }
+        if (v === 'libero') S.bilancio.calMese = (S.bilancio.a || S.bilancio.da || giornoTesto(new Date())).slice(0, 7);
         S.bilancio.periodo = v; salva(); break;
+      }
+      case 'b-cal': {
+        const B = S.bilancio, cm = B.calMese || (B.da || giornoTesto(new Date())).slice(0, 7);
+        B.calMese = spostaMese(cm, Number(v)); salva(); break;
+      }
+      case 'b-giorno': {
+        const B = S.bilancio;
+        if (!B.da || B.a) { B.da = v; B.a = ''; }
+        else if (v < B.da) { B.a = B.da; B.da = v; }
+        else B.a = v;
+        salva(); break;
       }
       case 'b-cat': {
         const B = S.bilancio;
