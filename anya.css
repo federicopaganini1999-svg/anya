@@ -455,3 +455,10 @@ button.icona-cambia.nuova { color: var(--accento); font-weight: 800; }
 .saldo b { white-space: nowrap; }
 .cal-piccolo { margin-top: 8px; padding: 10px 12px; }
 .giorno:disabled { color: var(--linea); }
+
+/* ---------- 0.9.3: il calendario si apre dall'icona */
+button.cal-scelta { width: 100%; padding: 0; background: transparent; grid-template-columns: 1fr 1fr 48px; align-items: stretch; text-align: left; color: inherit; }
+.cal-icona { display: grid; place-items: center; border-radius: 12px; background: var(--accento-chiaro); color: var(--accento); }
+.cal-icona svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+button.cal-scelta.aperta .cal-icona { background: var(--accento); color: #fff; }
+:root[data-tema=notte] button.cal-scelta.aperta .cal-icona { color: #0F1A15; }

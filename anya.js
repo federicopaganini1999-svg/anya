@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.2';
+  const VERSIONE = '0.9.3';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -984,8 +984,13 @@
       const cls = [t === B.da ? 'inizio' : '', t === fine ? 'fine' : '', B.da && B.a && t > B.da && t < B.a ? 'dentro' : '', t === oggiT ? 'oggi' : ''].filter(Boolean).join(' ');
       celle += `<button class="giorno ${cls}" data-a="b-giorno" data-v="${t}" aria-label="${d} ${MESI[mm - 1]}"${t === B.da || t === B.a ? ' aria-pressed="true"' : ''}>${d}</button>`;
     }
+    const scelta = `<button class="cal-scelta${B.calAperto ? ' aperta' : ''}" data-a="b-apri-cal" aria-expanded="${!!B.calAperto}" aria-label="Scegli le date">
+        <span class="${B.calAperto && !B.da ? 'attesa' : ''}"><small>Dal</small><b>${breve(B.da)}</b></span>
+        <span class="${B.calAperto && B.da && !B.a ? 'attesa' : ''}"><small>Al</small><b>${breve(B.a)}</b></span>
+        <i class="cal-icona" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></i></button>`;
+    if (!B.calAperto) return `<div class="cal">${scelta}</div>`;
     return `<div class="cal">
-      <div class="cal-scelta"><span class="${!B.da ? 'attesa' : ''}"><small>Dal</small><b>${breve(B.da)}</b></span><span class="${B.da && !B.a ? 'attesa' : ''}"><small>Al</small><b>${breve(B.a)}</b></span></div>
+      ${scelta}
       <div class="cal-testa"><button class="piccolo-tasto" data-a="b-cal" data-v="-1" aria-label="Mese prima">‹</button><b>${MESI[mm - 1]} ${y}</b><button class="piccolo-tasto" data-a="b-cal" data-v="1" aria-label="Mese dopo">›</button></div>
       <div class="cal-sett">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}</div>
       <div class="cal-giorni">${celle}</div>
@@ -1499,6 +1504,7 @@
         if (v === 'libero') S.bilancio.calMese = (S.bilancio.a || S.bilancio.da || giornoTesto(new Date())).slice(0, 7);
         S.bilancio.periodo = v; salva(); break;
       }
+      case 'b-apri-cal': S.bilancio.calAperto = !S.bilancio.calAperto; if (S.bilancio.calAperto) S.bilancio.calMese = ''; salva(); break;
       case 'b-cal': {
         const B = S.bilancio, cm = B.calMese || (B.a || B.da || giornoTesto(new Date())).slice(0, 7);
         B.calMese = spostaMese(cm, Number(v)); salva(); break;
@@ -1508,6 +1514,7 @@
         if (!B.da || B.a) { B.da = v; B.a = ''; }
         else if (v < B.da) { B.a = B.da; B.da = v; }
         else B.a = v;
+        if (B.da && B.a) B.calAperto = false;     // scelti tutti e due: chiudo il calendario
         salva(); break;
       }
       case 'b-cat': {
