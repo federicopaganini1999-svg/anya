@@ -30,7 +30,10 @@
   function scrivi(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* niente */ } }
 
   const q = new URLSearchParams(location.search);
-  if (q.get('pagamento')) {
+  if (q.get('pagamento') && localStorage.getItem('anyaPagSpenti') === '1') {
+    sessionStorage.setItem('anyaAvviso', 'I pagamenti Apple Pay automatici sono spenti: questo non l\'ho segnato. Riaccendili nelle Impostazioni.');
+    history.replaceState(null, '', qui + location.hash);
+  } else if (q.get('pagamento')) {
     const imp = importo(q.get('importo'));
     const neg = (q.get('negozio') || '').trim().slice(0, 40);
     if (imp) {
@@ -163,6 +166,8 @@
     impostaApp() { },
     elencoApp: () => '{}',
 
+    pagamentiAccesi: () => localStorage.getItem('anyaPagSpenti') !== '1',
+    accendiPagamenti(si) { if (si) localStorage.removeItem('anyaPagSpenti'); else localStorage.setItem('anyaPagSpenti', '1'); },
     comandoCollegato: () => Number(leggi('anyaComandoOk', '0')) || 0,
     linkComando: () => qui + '?pagamento=1&importo=',
     apriLink(url) { if (/^https:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },

@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.8';
+  const VERSIONE = '0.9.9';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -751,14 +751,23 @@
   }
 
   // ---------- comando iPhone (versione web)
+  const pagamentiAccesi = () => !N || !N.pagamentiAccesi || N.pagamentiAccesi();
+  function interruttore(acceso, etichetta) {
+    return `<button class="interruttore${acceso ? ' acceso' : ''}" role="switch" aria-checked="${acceso}" aria-label="${esc(etichetta)}" data-a="pag-interruttore"><i></i></button>`;
+  }
+
   function cartaApplePay() {
+    const acceso = pagamentiAccesi();
     const ok = N && N.comandoCollegato ? N.comandoCollegato() : 0;
+    const testa = `<div class="riga riga-interruttore"><div class="cresce"><b>Pagamenti Apple Pay automatici</b>
+      <div class="tenue piccolo">${!acceso ? 'Spenti: le spese le segni tu con ＋.' : ok ? 'Accesi e collegati.' : 'Accesi: manca solo il collegamento qui sotto.'}</div></div>${interruttore(acceso, 'Pagamenti Apple Pay automatici')}</div>`;
+    if (!acceso) return `<h2>Pagamenti</h2><div class="carta">${testa}</div>`;
     if (ok) {
       const d = new Date(ok);
-      return `<h2>Pagamenti</h2><div class="carta"><div class="riga"><span>✅</span><div class="cresce"><b>Apple Pay collegato</b><div class="tenue piccolo">Ultimo pagamento arrivato da solo il ${d.getDate()} ${MESI[d.getMonth()]}. Non devi fare altro.</div></div></div>
+      return `<h2>Pagamenti</h2><div class="carta">${testa}<div class="riga" style="margin-top:10px"><span>✅</span><div class="cresce"><b>Apple Pay collegato</b><div class="tenue piccolo">Ultimo pagamento arrivato da solo il ${d.getDate()} ${MESI[d.getMonth()]}. Non devi fare altro.</div></div></div>
         <details class="avanzato"><summary class="tenue piccolo">Ho cambiato iPhone o non arrivano più</summary>${guidaComando()}</details></div>`;
     }
-    return `<h2>Avanzato</h2><details class="carta avanzato"><summary><b>Pagamenti Apple Pay automatici</b><div class="tenue piccolo">Due passaggi nell'app Comandi, una volta sola.</div></summary>${guidaComando()}</details>`;
+    return `<h2>Pagamenti</h2><div class="carta">${testa}${guidaComando()}</div>`;
   }
 
   function guidaComando() {
@@ -813,7 +822,7 @@
     let h = `<div class="testata"><span class="marchio">Anya</span>${statoSinc()}</div>${bannerProva()}`;
     h += anya(fraseOggi(n, tot, oggi));
 
-    if (!ascolto) {
+    if (!ascolto && pagamentiAccesi()) {
       h += `<div class="carta"><div class="riga"><span class="pallino"></span><div class="cresce"><b>Non vedo le notifiche</b><div class="tenue piccolo">Senza questo permesso non mi accorgo dei pagamenti.</div></div>
         <button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button></div></div>`;
     }
@@ -880,7 +889,7 @@
     }
     if (!S.movimenti.length) {
       // "ti chiedo io" solo se i pagamenti arrivano davvero da soli (notifiche su Android, comando Apple Pay su iPhone)
-      const automatici = WEB ? !!(N.comandoCollegato && N.comandoCollegato()) : !PROVA && N.ascoltoAttivo();
+      const automatici = pagamentiAccesi() && (WEB ? !!(N.comandoCollegato && N.comandoCollegato()) : !PROVA && N.ascoltoAttivo());
       f = automatici ? `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`
         : `Tutto pronto${chi}! Quando spendi qualcosa tocca <b>＋ Segna una spesa</b>: ci vogliono pochi secondi.`;
     }
@@ -1243,10 +1252,12 @@
 
       ${cartaTema()}
 
-      ${WEB ? cartaApplePay() : `<h2>Notifiche</h2>
+      ${WEB ? cartaApplePay() : `<h2>Pagamenti</h2>
       <div class="carta">
-        <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce">Leggere le notifiche dei pagamenti</div>
-          ${ascolto ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button>'}</div>
+        <div class="riga riga-interruttore"><div class="cresce"><b>Leggi le notifiche dei pagamenti</b>
+          <div class="tenue piccolo">${!pagamentiAccesi() ? 'Spento: le spese le segni tu con ＋.' : ascolto ? 'Acceso: quando paghi col telefono ti chiedo dove metterlo.' : 'Acceso, ma Android non mi dà ancora il permesso.'}</div></div>
+          ${interruttore(pagamentiAccesi() && ascolto, 'Leggi le notifiche dei pagamenti')}</div>
+        ${pagamentiAccesi() && !ascolto ? '<button class="tasto secondario" data-a="permesso-ascolto">Dai il permesso</button>' : ''}
         ${chiavi.length ? '<p class="tenue piccolo">App che hai già deciso:</p>' + chiavi.map(k => `<div class="movimento"><div class="cresce">${esc(app[k].nome)}</div>
           <button class="piccolo-tasto ${app[k].stato === 'si' ? '' : 'rosso'}" data-a="app-cambia" data-id="${esc(k)}" data-v="${app[k].stato === 'si' ? 'no' : 'si'}">${app[k].stato === 'si' ? '✓ seguita' : '✖ ignorata'}</button></div>`).join('') : ''}
         <p class="tenue piccolo">Google Wallet lo seguo sempre. Per le altre app (banca, PayPal…) ti chiedo la prima volta.</p>
@@ -1444,6 +1455,14 @@
         S.config.partner = pers.filter(x => x && x !== nome).join(', ');
         if (!pers.includes(nome)) { S.config.persone = pers.concat(nome); S.coda.push({ op: 'config' }); }
         passo = 4; salva(); break;
+      }
+      case 'pag-interruttore': {
+        if (!N || !N.accendiPagamenti) return;
+        const ora = WEB ? pagamentiAccesi() : pagamentiAccesi() && (PROVA || N.ascoltoAttivo());
+        if (ora) { N.accendiPagamenti(false); avviso('Pagamenti automatici spenti.'); break; }
+        N.accendiPagamenti(true);
+        if (!WEB && !PROVA && !N.ascoltoAttivo()) { N.apriPermessoNotifiche(); return; }
+        avviso('Pagamenti automatici accesi.'); break;
       }
       case 'permesso-ascolto': if (N) N.apriPermessoNotifiche(); return;
       case 'permesso-avvisi': if (N) N.chiediAvvisi(); return;
