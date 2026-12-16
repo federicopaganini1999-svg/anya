@@ -485,3 +485,8 @@ input.f-testo { margin: 0 0 8px; border-radius: 999px; padding: 11px 16px; }
 .trovate { gap: 10px; padding: 2px 0 10px; border-bottom: 1px solid var(--linea); flex-wrap: wrap; }
 .trovate .pillola { margin-top: 0; }
 input.f-testo { width: 100%; font: inherit; border: 1.5px solid var(--accento); background: var(--carta); color: var(--testo); -webkit-appearance: none; appearance: none; }
+
+/* ---------- 0.9.8: filtro per data */
+button.filtro-data { width: 100%; margin-top: 8px; text-align: left; color: inherit; font: inherit; }
+button.filtro-data b { font-weight: 700; color: var(--testo); }
+.ico-cal { width: 17px; height: 17px; vertical-align: -2px; margin-right: 6px; fill: none; stroke: var(--accento); stroke-width: 2; stroke-linecap: round; }

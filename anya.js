@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.7';
+  const VERSIONE = '0.9.8';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -55,7 +55,7 @@
   let passo = S.config && S.config.foglio ? 4 : 0;
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
   let impostaAltri = [];
-  let filtro = { q: '', cat: '', chi: '', cerca: false };   // filtri dei movimenti nel mese
+  let filtro = { q: '', cat: '', chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
   let iconaNuova = '';
@@ -1051,12 +1051,38 @@
     return h;
   }
 
+  /** Filtro per data: un giorno o da un giorno a un altro, dentro il mese che stai guardando. */
+  function filtroData(m) {
+    if (filtro.da && filtro.da.slice(0, 7) !== m) { filtro.da = ''; filtro.a = ''; }
+    const g = t => Number(t.slice(8, 10));
+    const testo = !filtro.da ? 'Tutto il mese' : !filtro.a || filtro.a === filtro.da ? `${g(filtro.da)} ${MESI[Number(m.slice(5, 7)) - 1]}`
+      : `Dal ${g(filtro.da)} al ${g(filtro.a)} ${MESI[Number(m.slice(5, 7)) - 1].slice(0, 3)}`;
+    let h = `<button class="filtro filtro-data${filtro.da ? ' attivo' : ''}" data-a="f-cal" aria-expanded="${filtro.cal}"><span>Data</span><b><svg class="ico-cal" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>${testo}</b></button>`;
+    if (!filtro.cal) return h;
+    const [y, mm] = m.split('-').map(Number), giorni = new Date(y, mm, 0).getDate(), vuoti = (new Date(y, mm - 1, 1).getDay() + 6) % 7;
+    const oggiT = giornoTesto(new Date()), fino = filtro.a || filtro.da;
+    let celle = '';
+    for (let i = 0; i < vuoti; i++) celle += '<span></span>';
+    for (let d = 1; d <= giorni; d++) {
+      const t = `${m}-${String(d).padStart(2, '0')}`;
+      const cls = [t === filtro.da ? 'inizio' : '', t === fino ? 'fine' : '', filtro.da && t > filtro.da && t < fino ? 'dentro' : '', t === oggiT ? 'oggi' : ''].filter(Boolean).join(' ');
+      celle += `<button class="giorno ${cls}" data-a="f-giorno" data-v="${t}"${t > oggiT ? ' disabled' : ''}>${d}</button>`;
+    }
+    return h + `<div class="carta cal cal-piccolo">
+      <div class="cal-sett">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="cal-giorni">${celle}</div>
+      <p class="tenue piccolo cal-aiuto">${!filtro.da || filtro.a ? 'Tocca un giorno, o il primo e poi l\'ultimo.' : 'Tocca l\'ultimo giorno, o di nuovo lo stesso per vedere solo quello.'}</p>
+      ${filtro.da ? '<div style="text-align:center"><button class="pillola neutra" data-a="f-tutto">Tutto il mese</button></div>' : ''}</div>`;
+  }
+
   /** I movimenti del mese passati dai filtri (cerca, categoria, chi), col totale di quelli trovati. */
   function listaFiltrata(tutti) {
     const q = filtro.q.trim().toLowerCase();
+    const fino = filtro.a || filtro.da;
     const l = tutti.filter(x => (!filtro.cat || x.categoria === filtro.cat) && (!filtro.chi || x.chi === filtro.chi)
+      && (!filtro.da || (String(x.data).slice(0, 10) >= filtro.da && String(x.data).slice(0, 10) <= fino))
       && (!q || [x.negozio, x.nota, x.categoria].join(' ').toLowerCase().includes(q)));
-    const attivo = q || filtro.cat || filtro.chi;
+    const attivo = q || filtro.cat || filtro.chi || filtro.da;
     if (!l.length) return `<div class="vuoto"><p>Nessuna spesa con questi filtri.</p><button class="pillola neutra" data-a="f-azzera">Togli i filtri</button></div>`;
     const tot = spese(l).reduce((s2, x) => s2 + x.importo, 0);
     return (attivo ? `<div class="riga trovate"><span class="cresce tenue">${l.length} ${l.length === 1 ? 'spesa trovata' : 'spese trovate'}</span><b>${euro(tot)}</b>
@@ -1114,6 +1140,7 @@
           ${partner() && chi.length > 1 ? `<label class="filtro${filtro.chi ? ' attivo' : ''}"><span>Chi ha pagato</span><select id="f-chi" aria-label="Filtra per chi ha pagato">
             <option value="">Tutti</option>${chi.map(c => `<option value="${esc(c)}"${filtro.chi === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
         </div>
+        ${filtroData(m)}
         <div class="carta" id="lista-mov">${listaFiltrata(tutti)}</div>`;
     }
     if (S.config.foglio && S.config.foglio.url) h += '<button class="tasto secondario" data-a="apri-foglio">📄 Apri il foglio Google</button>';
@@ -1465,7 +1492,14 @@
         break;
       case 'f-cerca': filtro.cerca = !filtro.cerca; if (!filtro.cerca) filtro.q = '';
         disegna(); if (filtro.cerca) { const i = document.getElementById('f-testo'); if (i) i.focus(); } return;
-      case 'f-azzera': filtro = { q: '', cat: '', chi: '', cerca: false }; break;
+      case 'f-azzera': filtro = { q: '', cat: '', chi: '', cerca: false, da: '', a: '', cal: false }; break;
+      case 'f-cal': filtro.cal = !filtro.cal; break;
+      case 'f-tutto': filtro.da = ''; filtro.a = ''; filtro.cal = false; break;
+      case 'f-giorno':
+        if (!filtro.da || filtro.a) { filtro.da = v; filtro.a = ''; }
+        else if (v === filtro.da) { filtro.cal = false; }                 // stesso giorno due volte: solo quel giorno
+        else { if (v < filtro.da) { filtro.a = filtro.da; filtro.da = v; } else filtro.a = v; filtro.cal = false; }
+        break;
       case 'mese': meseVisto = spostaMese(meseVisto || meseDi(new Date()), Number(v)); break;
 
       // --- spesa a mano
