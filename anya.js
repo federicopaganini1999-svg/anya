@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9';
+  const VERSIONE = '0.9.1';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -967,7 +967,7 @@
   /** Piccolo calendario: primo tocco = dal, secondo tocco = al. */
   function calendarioPeriodo(B) {
     const oggiT = giornoTesto(new Date());
-    const cm = B.calMese || (B.da || oggiT).slice(0, 7);
+    const cm = B.calMese || (B.a || B.da || oggiT).slice(0, 7);
     const [y, mm] = cm.split('-').map(Number);
     const primo = new Date(y, mm - 1, 1), giorni = new Date(y, mm, 0).getDate();
     const vuoti = (primo.getDay() + 6) % 7;           // lunedi' per primo
@@ -992,7 +992,8 @@
   function vistaBilancio() {
     if (!S.bilancio) S.bilancio = { periodo: '3m', da: '', a: '', cat: [] };
     const B = S.bilancio;
-    const [da, a] = periodoPronto(B.periodo) || [B.da, B.a];
+    if (!B.da) { const p = periodoPronto('3m'); B.da = p[0]; B.a = p[1]; B.calMese = ''; }
+    const da = B.da, a = B.a;
     const tutte = categorie();
     const scelte = B.cat.length ? B.cat : null;     // null = tutte
     const dentro = spese(S.movimenti).filter(m => {
@@ -1012,10 +1013,7 @@
     let h = `<div class="testata"><span class="marchio">Bilancio</span>${statoSinc()}</div>${bannerProva()}${anya('')}
       <div class="carta">
         <div class="domanda" style="margin-top:0">Periodo</div>
-        <div class="scelte">${[['3m', 'Ultimi 3 mesi'], ['6m', 'Ultimi 6 mesi'], ['anno', 'Da inizio anno'], ['12m', 'Ultimi 12 mesi'], ['libero', 'Scelgo io']].map(([k, t]) =>
-          `<button class="scelta ${B.periodo === k ? 'attiva' : ''}" data-a="b-periodo" data-v="${k}">${t}</button>`).join('')}</div>
-        ${B.periodo === 'libero' ? calendarioPeriodo(B)
-          : `<p class="tenue piccolo">Dal ${dataBella(da)} al ${dataBella(a)}</p>`}
+        ${calendarioPeriodo(B)}
         <div class="domanda">Categorie</div>
         <div class="icone-cat"><button class="icona-cat${!scelte ? ' accesa' : ''}" style="--col:var(--accento)" data-a="b-cat" data-v="" aria-pressed="${!scelte}"><span>✦</span><small>Tutte</small></button>
           ${tutte.map(c => { const on = !!(scelte && scelte.includes(c.nome));
@@ -1498,7 +1496,7 @@
         S.bilancio.periodo = v; salva(); break;
       }
       case 'b-cal': {
-        const B = S.bilancio, cm = B.calMese || (B.da || giornoTesto(new Date())).slice(0, 7);
+        const B = S.bilancio, cm = B.calMese || (B.a || B.da || giornoTesto(new Date())).slice(0, 7);
         B.calMese = spostaMese(cm, Number(v)); salva(); break;
       }
       case 'b-giorno': {
