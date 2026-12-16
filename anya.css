@@ -316,3 +316,26 @@ input:focus, button:focus-visible { outline: 2px solid var(--accento); outline-o
   #bolla.parla .avatar, #bolla.parla .avatar::before, #bolla.parla .avatar::after, #bolla.parla .avatar .onde::before, #bolla.parla .avatar .onde::after { animation: none; }
 }
 :root[data-tema=notte] .avatar { color: inherit; }
+
+/* ---------- 0.5: la pagina Oggi piu' ricca */
+button.carta.mese-oggi { display: block; }
+.mese-oggi .grande-cifra { margin: 2px 0 2px; font-size: 40px; font-weight: 800; }
+.giorni { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin: 14px 0 4px; }
+.giorni i { flex: 1; min-height: 3px; border-radius: 3px 3px 1px 1px; background: color-mix(in srgb, var(--accento) 55%, var(--carta)); }
+.giorni i.oggi { background: var(--accento); }
+.giorni i.dopo { background: var(--linea); }
+.giorni-assi { display: flex; justify-content: space-between; font-size: 11px; }
+.dove { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linea); }
+.dove-barra { display: flex; height: 10px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.dove-barra i { display: block; height: 100%; }
+.dove-voci { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 14px; }
+.dove-voci span { display: inline-flex; align-items: center; gap: 6px; }
+.dove-voci span > i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.dove-voci b { font-variant-numeric: tabular-nums; }
+.vedi-tutti { display: block; margin: 6px auto 0; }
+
+/* ---------- 0.5: da solo o con qualcuno */
+.due-strade { display: grid; gap: 10px; margin: 4px 0 6px; }
+button.carta.strada { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 16px; margin: 0; }
+.strada-ico { grid-row: span 2; font-size: 30px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--accento-chiaro); }
+.strada b { font-size: 17px; }

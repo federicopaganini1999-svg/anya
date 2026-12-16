@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.4';
+  const VERSIONE = '0.5';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -645,14 +645,23 @@
           <div class="riga"><input id="nome" class="cresce" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Erica">
           <button class="tasto secondario" style="width:auto;margin:0" data-a="sono-nuovo">Sono io</button></div>` : ''}`;
       }
+    } else if (passo === 1 && bozza.insieme === undefined) {
+      h += anya('Prima una cosa: le spese le tieni <b>solo tu</b>, o le dividi con <b>qualcun altro</b>?');
+      h += `<div class="due-strade">
+        <button class="carta strada" data-a="insieme" data-v="no"><span class="strada-ico" aria-hidden="true">🙋</span><b>Solo io</b><span class="tenue piccolo">Tengo traccia delle mie spese</span></button>
+        <button class="carta strada" data-a="insieme" data-v="si"><span class="strada-ico" aria-hidden="true">👫</span><b>Con qualcun altro</b><span class="tenue piccolo">Partner o coinquilino: divido e tengo i conti</span></button>
+      </div>
+      <button class="tasto leggero" data-a="indietro">Indietro</button>`;
     } else if (passo === 1) {
-      h += anya('Come ti chiami? E se dividi le spese con qualcuno, dimmi anche il suo nome: così ti chiedo chi ha pagato e tengo i conti tra voi.');
+      h += anya(bozza.insieme
+        ? 'Bene! Come vi chiamate? Così quando arriva una spesa ti chiedo chi ha pagato e tengo io i conti tra voi.'
+        : 'Perfetto. Come ti chiami?');
       h += `<label for="nome">Il tuo nome</label>
         <input id="nome" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Fede" autocomplete="given-name">
-        <label for="partner">Con chi dividi le spese? <span class="tenue">(facoltativo)</span></label>
-        <input id="partner" type="text" data-campo="partner" value="${esc(bozza.partner)}" placeholder="lascia vuoto se le spese sono solo tue">
+        ${bozza.insieme ? `<label for="partner">E l'altra persona?</label>
+        <input id="partner" type="text" data-campo="partner" value="${esc(bozza.partner)}" placeholder="es. Erica">` : ''}
         <button class="tasto" data-a="avanti">Avanti</button>
-        <button class="tasto leggero" data-a="indietro">Indietro</button>`;
+        <button class="tasto leggero" data-a="insieme" data-v="">${bozza.insieme ? 'Ho cambiato idea: solo io' : 'Indietro'}</button>`;
     } else if (passo === 2) {
       const tutte = CATEGORIE_BASE.concat(bozza.categorie.filter(c => !CATEGORIE_BASE.some(b => b.id === c.id)));
       h += anya('Dove vanno di solito i soldi? Tocca le categorie che ti servono. Potrai cambiarle quando vuoi.');
@@ -758,13 +767,51 @@
     h += S.attesa.map(cartaPagamento).join('');
     if (WEB) h += `<button class="tasto grande-piu" data-a="vai" data-v="aggiungi">＋ Segna una spesa</button>`;
 
-    h += `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Speso a ${MESI[oggi.getMonth()]}</div><div class="cifra">${euro(tot)}</div></div>
-      <span class="tenue">Il mese ›</span></button>`;
+    h += cartaMese(oggi, delMese, tot);
     if (partner()) h += cartaSaldo(true);
     if (!WEB) h += `<button class="tasto" data-a="vai" data-v="aggiungi">＋ Aggiungi una spesa a mano</button>`;
 
-    if (S.movimenti.length) h += `<h2>Ultimi movimenti</h2><div class="carta">${righeMovimenti(S.movimenti.slice(0, 10))}</div>`;
+    if (S.movimenti.length) h += `<h2>Ultimi movimenti</h2><div class="carta">${righeMovimenti(S.movimenti.slice(0, 5))}
+      ${S.movimenti.length > 5 ? '<button class="piccolo-tasto vedi-tutti" data-a="vai" data-v="riepilogo">Vedi tutti</button>' : ''}</div>`;
     return h;
+  }
+
+  /** Il mese in corso a colpo d'occhio: totale, confronto con lo stesso giorno del mese scorso, giorni, dove vanno. */
+  function cartaMese(oggi, delMese, tot) {
+    const g = oggi.getDate(), giorni = new Date(oggi.getFullYear(), oggi.getMonth() + 1, 0).getDate();
+    const perGiorno = Array(giorni).fill(0);
+    for (const m of delMese) { const d = new Date(quandoDi(m)).getDate(); if (d >= 1 && d <= giorni) perGiorno[d - 1] += m.importo; }
+    const alto = Math.max(...perGiorno, 1);
+    const prima = spese(S.movimenti.filter(m => m.mese === spostaMese(meseDi(oggi), -1) && new Date(quandoDi(m)).getDate() <= g));
+    const totPrima = prima.reduce((s, m) => s + m.importo, 0);
+    const meseScorso = MESI[(oggi.getMonth() + 11) % 12];
+    let confronto = '';
+    if (totPrima) {
+      const d = tot - totPrima;
+      confronto = Math.abs(d) < 1 ? `Come ${meseScorso} a quest'ora.`
+        : `${euro(Math.abs(d))} ${d > 0 ? 'in più' : 'in meno'} di ${meseScorso} a quest'ora.`;
+    } else if (!delMese.length) confronto = 'Ancora nessuna spesa questo mese.';
+    const barre = perGiorno.map((v, i) => `<i class="${i + 1 === g ? 'oggi' : i + 1 > g ? 'dopo' : ''}" style="height:${v ? Math.max(8, v / alto * 100) : 4}%"></i>`).join('');
+
+    const perCat = {};
+    for (const m of delMese) perCat[m.categoria] = (perCat[m.categoria] || 0) + m.importo;
+    const righe = Object.entries(perCat).sort((a, b) => b[1] - a[1]);
+    const prime = righe.slice(0, 3), resto = righe.slice(3).reduce((s, [, v]) => s + v, 0);
+    if (resto) prime.push(['Altro', resto]);
+    const toni = [100, 62, 38, 20];
+    const dove = !prime.length ? '' : `<div class="dove"><div class="dove-barra">${prime.map(([n, v], i) =>
+        `<i style="width:${v / tot * 100}%;background:color-mix(in srgb, var(--accento) ${toni[i]}%, var(--carta))"></i>`).join('')}</div>
+      <div class="dove-voci">${prime.map(([n, v], i) => { const c = catPerNome(n);
+        return `<span><i style="background:color-mix(in srgb, var(--accento) ${toni[i]}%, var(--carta))"></i>${c ? c.emoji + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
+
+    return `<button class="carta mese-oggi cliccabile" data-a="vai" data-v="riepilogo">
+      <div class="riga"><span class="cresce tenue">Speso a ${MESI[oggi.getMonth()]}</span><span class="tenue piccolo">Il mese ›</span></div>
+      <div class="cifra grande-cifra">${euro(tot)}</div>
+      ${confronto ? `<div class="tenue piccolo">${confronto}</div>` : ''}
+      <div class="giorni" aria-hidden="true">${barre}</div>
+      <div class="giorni-assi tenue"><span>1</span><span>${giorni}</span></div>
+      ${dove}
+    </button>`;
   }
 
   /** Cosa dice Anya nella schermata Oggi: lo stato vero, non una frase fissa. */
@@ -1029,8 +1076,11 @@
     switch (a) {
       // --- configurazione
       case 'inizia': modo = v; passo = 1; break;
+      case 'insieme': bozza.insieme = v === 'si' ? true : v === 'no' ? false : undefined; if (v === '') bozza.partner = ''; break;
       case 'avanti':
         if (passo === 1 && !bozza.nome.trim()) { avviso('Dimmi almeno il tuo nome 🙂'); return; }
+        if (passo === 1 && bozza.insieme && !String(bozza.partner || '').trim()) { avviso('Come si chiama l\'altra persona?'); return; }
+        if (passo === 1 && !bozza.insieme) bozza.partner = '';
         passo++; break;
       case 'indietro':
         if (modo === 'unisciti') { passo = 0; S.config = null; salva(); break; }
