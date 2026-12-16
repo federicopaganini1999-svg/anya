@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.10';
+  const VERSIONE = '0.9.11';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -56,7 +56,7 @@
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
   let impostaAltri = [];
   let appenaSegnata = null;            // la spesa appena salvata: la evidenzio un attimo nella lista
-  let filtro = { q: '', cat: '', chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
+  let filtro = { q: '', cats: [], chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
   let iconaNuova = '';
@@ -1094,10 +1094,10 @@
   function listaFiltrata(tutti) {
     const q = filtro.q.trim().toLowerCase();
     const fino = filtro.a || filtro.da;
-    const l = tutti.filter(x => (!filtro.cat || x.categoria === filtro.cat) && (!filtro.chi || x.chi === filtro.chi)
+    const l = tutti.filter(x => (!filtro.cats.length || filtro.cats.includes(x.categoria)) && (!filtro.chi || x.chi === filtro.chi)
       && (!filtro.da || (String(x.data).slice(0, 10) >= filtro.da && String(x.data).slice(0, 10) <= fino))
       && (!q || [x.negozio, x.nota, x.categoria].join(' ').toLowerCase().includes(q)));
-    const attivo = q || filtro.cat || filtro.chi || filtro.da;
+    const attivo = q || filtro.cats.length || filtro.chi || filtro.da;
     if (!l.length) return `<div class="vuoto"><p>Nessuna spesa con questi filtri.</p><button class="pillola neutra" data-a="f-azzera">Togli i filtri</button></div>`;
     const tot = spese(l).reduce((s2, x) => s2 + x.importo, 0);
     return (attivo ? `<div class="riga trovate"><span class="cresce tenue">${l.length} ${l.length === 1 ? 'spesa trovata' : 'spese trovate'}</span><b>${euro(tot)}</b>
@@ -1145,16 +1145,17 @@
     if (tutti.length) {
       const cats = [...new Set(tutti.map(x => x.categoria))].sort();
       const chi = [...new Set(tutti.map(x => x.chi).filter(Boolean))];
-      if (filtro.cat && !cats.includes(filtro.cat)) filtro.cat = '';
+      const scelte = filtro.cats;
       h += `<div class="testa-mov"><h2>Movimenti di ${nomeMese(m).split(' ')[0]}</h2>
           <button class="pillola verde cerca-tasto${filtro.cerca ? ' accesa' : ''}" data-a="f-cerca" aria-expanded="${filtro.cerca}">🔍 Cerca</button></div>
         ${filtro.cerca ? `<input id="f-testo" class="f-testo" type="search" data-campo="f-testo" value="${esc(filtro.q)}" placeholder="Negozio, nota o categoria" autocomplete="off">` : ''}
-        <div class="filtri${partner() && chi.length > 1 ? '' : ' uno'}">
-          <label class="filtro${filtro.cat ? ' attivo' : ''}"><span>Categoria</span><select id="f-cat" aria-label="Filtra per categoria">
-            <option value="">Tutte</option>${cats.map(c => { const k = catPerNome(c); return `<option value="${esc(c)}"${filtro.cat === c ? ' selected' : ''}>${k ? k.emoji + ' ' : ''}${esc(c)}</option>`; }).join('')}</select></label>
-          ${partner() && chi.length > 1 ? `<label class="filtro${filtro.chi ? ' attivo' : ''}"><span>Chi ha pagato</span><select id="f-chi" aria-label="Filtra per chi ha pagato">
-            <option value="">Tutti</option>${chi.map(c => `<option value="${esc(c)}"${filtro.chi === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+        <div class="carta filtro-cat">
+          <div class="icone-cat"><button class="icona-cat${!scelte.length ? ' accesa' : ''}" style="--col:var(--accento)" data-a="f-cat" data-v="" aria-pressed="${!scelte.length}"><span>✦</span><small>Tutte</small></button>
+            ${categorie().map(c => { const on = scelte.includes(c.nome);
+              return `<button class="icona-cat${on ? ' accesa' : ''}${cats.includes(c.nome) ? '' : ' vuota'}" style="--col:${colore(c.nome)}" data-a="f-cat" data-v="${esc(c.nome)}" aria-pressed="${on}" aria-label="${esc(c.nome)}"><span>${c.emoji}</span><small>${esc(c.nome)}</small></button>`; }).join('')}</div>
         </div>
+        ${partner() && chi.length > 1 ? `<label class="filtro${filtro.chi ? ' attivo' : ''}"><span>Chi ha pagato</span><select id="f-chi" aria-label="Filtra per chi ha pagato">
+            <option value="">Tutti</option>${chi.map(c => `<option value="${esc(c)}"${filtro.chi === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
         ${filtroData(m)}
         <div class="carta" id="lista-mov">${listaFiltrata(tutti)}</div>`;
     }
@@ -1397,7 +1398,7 @@
   }, { passive: true });
 
   $app.addEventListener('change', e => {
-    if (e.target.id === 'f-cat' || e.target.id === 'f-chi') { filtro[e.target.id === 'f-cat' ? 'cat' : 'chi'] = e.target.value; disegna(); return; }
+    if (e.target.id === 'f-chi') { filtro.chi = e.target.value; disegna(); return; }
     if (e.target.id === 'b-da' || e.target.id === 'b-a') {
       S.bilancio[e.target.id === 'b-da' ? 'da' : 'a'] = e.target.value; salva(); disegna(); return;
     }
@@ -1517,7 +1518,8 @@
         break;
       case 'f-cerca': filtro.cerca = !filtro.cerca; if (!filtro.cerca) filtro.q = '';
         disegna(); if (filtro.cerca) { const i = document.getElementById('f-testo'); if (i) i.focus(); } return;
-      case 'f-azzera': filtro = { q: '', cat: '', chi: '', cerca: false, da: '', a: '', cal: false }; break;
+      case 'f-azzera': filtro = { q: '', cats: [], chi: '', cerca: false, da: '', a: '', cal: false }; break;
+      case 'f-cat': if (!v) filtro.cats = []; else filtro.cats = filtro.cats.includes(v) ? filtro.cats.filter(x => x !== v) : filtro.cats.concat(v); break;
       case 'f-cal': filtro.cal = !filtro.cal; break;
       case 'f-tutto': filtro.da = ''; filtro.a = ''; filtro.cal = false; break;
       case 'f-giorno':

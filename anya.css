@@ -506,3 +506,8 @@ button.filtro-data b { font-weight: 700; color: var(--testo); }
 .movimento.appena { animation: appena 2.4s ease-out; border-radius: 12px; }
 @keyframes appena { 0%, 35% { background: var(--accento-chiaro); box-shadow: 0 0 0 6px var(--accento-chiaro); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
 @media (prefers-reduced-motion: reduce) { .movimento.appena { animation: none; background: var(--accento-chiaro); } }
+
+/* ---------- 0.9.11: categorie del mese come nel bilancio */
+.carta.filtro-cat { margin: 0 0 8px; padding: 12px 10px; }
+.icona-cat.vuota:not(.accesa) span { opacity: .45; }
+label.filtro { margin-bottom: 0; }
