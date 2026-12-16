@@ -661,6 +661,16 @@
   }
 
   // ---------- comando iPhone (versione web)
+  function cartaApplePay() {
+    const ok = N && N.comandoCollegato ? N.comandoCollegato() : 0;
+    if (ok) {
+      const d = new Date(ok);
+      return `<h2>Pagamenti</h2><div class="carta"><div class="riga"><span>✅</span><div class="cresce"><b>Apple Pay collegato</b><div class="tenue piccolo">Ultimo pagamento arrivato da solo il ${d.getDate()} ${MESI[d.getMonth()]}. Non devi fare altro.</div></div></div>
+        <details class="avanzato"><summary class="tenue piccolo">Ho cambiato iPhone o non arrivano più</summary>${guidaComando()}</details></div>`;
+    }
+    return `<h2>Avanzato</h2><details class="carta avanzato"><summary><b>Pagamenti Apple Pay automatici</b><div class="tenue piccolo">Due passaggi nell'app Comandi, una volta sola.</div></summary>${guidaComando()}</details>`;
+  }
+
   function guidaComando() {
     const link = N && N.linkComando ? N.linkComando() : '';
     const pronto = (window.ANYA_WEB && window.ANYA_WEB.comandoIcloud) || '';
@@ -893,7 +903,7 @@
           `<button class="scelta ${S.soglia === v ? 'attiva' : ''}" data-a="soglia" data-v="${v}">${t}</button>`).join('')}</div>
       </div>
 
-      ${WEB ? `<h2>Avanzato</h2><details class="carta avanzato"><summary><b>Pagamenti Apple Pay automatici</b><div class="tenue piccolo">Per chi ha un po' di pazienza: si prepara una volta nell'app Comandi.</div></summary>${guidaComando()}</details>` : `<h2>Notifiche</h2>
+      ${WEB ? cartaApplePay() : `<h2>Notifiche</h2>
       <div class="carta">
         <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce">Leggere le notifiche dei pagamenti</div>
           ${ascolto ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button>'}</div>

@@ -34,6 +34,7 @@
     const imp = importo(q.get('importo'));
     const neg = (q.get('negozio') || '').trim().slice(0, 40);
     if (imp) {
+      scrivi('anyaComandoOk', Date.now());   // il comando funziona: non riproporre la guida
       const coda = leggi('anyaCodaWeb', '[]');
       // il comando a volte parte due volte: lo stesso pagamento entro 5 minuti si conta una volta
       const doppio = coda.some(p => p.importo === imp && p.negozio === neg && Date.now() - p.quando < 5 * 60e3);
@@ -162,6 +163,7 @@
     impostaApp() { },
     elencoApp: () => '{}',
 
+    comandoCollegato: () => Number(leggi('anyaComandoOk', '0')) || 0,
     linkComando: () => qui + '?pagamento=1&importo=',
     apriLink(url) { if (/^https:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
     salvaSegreto(n, v) { if (v) localStorage.setItem('anyaSeg_' + n, v); else localStorage.removeItem('anyaSeg_' + n); },
