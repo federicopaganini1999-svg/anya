@@ -670,9 +670,9 @@
       <p><b>Due passaggi, una volta sola:</b></p>
       <ol>
         <li>Tocca qui e scegli <b>Aggiungi comando</b>:<br><button class="tasto" data-a="apri-link" data-v="${esc(pronto)}" style="margin-top:8px">⬇️ Scarica il comando Anya</button></li>
-        <li>Apri <b>Comandi</b> → scheda <b>Automazione</b> → <b>+</b> → <b>Wallet</b> (o <b>Transazione</b>). Seleziona le tue carte, scegli <b>Esegui immediatamente</b>, poi <b>Nuovo comando vuoto</b> → azione <b>Esegui comando</b> → scegli <b>Anya</b>. Fatto.</li>
+        <li>Apri <b>Comandi</b> → scheda <b>Automazione</b> → <b>+</b> → <b>Wallet</b> (o <b>Transazione</b>). Seleziona le tue carte, scegli <b>Esegui immediatamente</b>, poi <b>Nuovo comando vuoto</b>. Cerca l'azione <b>Esegui comando</b>, tocca <i>Comando rapido</i> e scegli <b>Anya</b>. Tocca la freccetta <b>›</b> e come <b>Input</b> scegli <b>Input comando rapido</b>. Salva con ✓.</li>
       </ol>
-      <p class="tenue piccolo">Funziona con i pagamenti Apple Pay nei negozi, non con gli acquisti online. Se un pagamento non arriva, lo aggiungi a mano.</p>
+      <p class="tenue piccolo">Non toccare il comando Anya a mano: parte da solo quando paghi. Funziona con Apple Pay nei negozi, non con gli acquisti online.</p>
       <details class="avanzato"><summary class="tenue piccolo">Preferisci costruirlo a mano?</summary>${manuale}</details>
     </div>`;
   }
