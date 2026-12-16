@@ -173,5 +173,13 @@
   // torna "in primo piano": rileggi (pagamenti arrivati, spese del partner)
   document.addEventListener('visibilitychange', () => { if (!document.hidden && window.__anyaAggiorna) window.__anyaAggiorna(); });
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* va bene anche senza */ });
+  if ('serviceWorker' in navigator) {
+    // quando arriva una versione nuova dell'app, ricarica da sola una volta (solo se c'era gia' quella vecchia)
+    const cera = !!navigator.serviceWorker.controller;
+    let ricaricata = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (cera && !ricaricata) { ricaricata = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update(); }); })
+      .catch(() => { /* va bene anche senza */ });
+  }
 })();
