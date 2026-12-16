@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.6';
+  const VERSIONE = '0.9.7';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -55,6 +55,7 @@
   let passo = S.config && S.config.foglio ? 4 : 0;
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
   let impostaAltri = [];
+  let filtro = { q: '', cat: '', chi: '', cerca: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
   let iconaNuova = '';
@@ -1050,6 +1051,18 @@
     return h;
   }
 
+  /** I movimenti del mese passati dai filtri (cerca, categoria, chi), col totale di quelli trovati. */
+  function listaFiltrata(tutti) {
+    const q = filtro.q.trim().toLowerCase();
+    const l = tutti.filter(x => (!filtro.cat || x.categoria === filtro.cat) && (!filtro.chi || x.chi === filtro.chi)
+      && (!q || [x.negozio, x.nota, x.categoria].join(' ').toLowerCase().includes(q)));
+    const attivo = q || filtro.cat || filtro.chi;
+    if (!l.length) return `<div class="vuoto"><p>Nessuna spesa con questi filtri.</p><button class="pillola neutra" data-a="f-azzera">Togli i filtri</button></div>`;
+    const tot = spese(l).reduce((s2, x) => s2 + x.importo, 0);
+    return (attivo ? `<div class="riga trovate"><span class="cresce tenue">${l.length} ${l.length === 1 ? 'spesa trovata' : 'spese trovate'}</span><b>${euro(tot)}</b>
+      <button class="pillola neutra" data-a="f-azzera">Togli i filtri</button></div>` : '') + righeMovimenti(l);
+  }
+
   function vistaRiepilogo() {
     const questo = meseDi(new Date());
     const m = meseVisto || questo;
@@ -1088,7 +1101,21 @@
       h += cartaSaldo(false);
     }
     const tutti = S.movimenti.filter(x => x.mese === m);
-    if (tutti.length) h += `<h2>Movimenti di ${nomeMese(m).split(' ')[0]}</h2><div class="carta">${righeMovimenti(tutti)}</div>`;
+    if (tutti.length) {
+      const cats = [...new Set(tutti.map(x => x.categoria))].sort();
+      const chi = [...new Set(tutti.map(x => x.chi).filter(Boolean))];
+      if (filtro.cat && !cats.includes(filtro.cat)) filtro.cat = '';
+      h += `<div class="testa-mov"><h2>Movimenti di ${nomeMese(m).split(' ')[0]}</h2>
+          <button class="pillola verde cerca-tasto${filtro.cerca ? ' accesa' : ''}" data-a="f-cerca" aria-expanded="${filtro.cerca}">🔍 Cerca</button></div>
+        ${filtro.cerca ? `<input id="f-testo" class="f-testo" type="search" data-campo="f-testo" value="${esc(filtro.q)}" placeholder="Negozio, nota o categoria" autocomplete="off">` : ''}
+        <div class="filtri${partner() && chi.length > 1 ? '' : ' uno'}">
+          <label class="filtro${filtro.cat ? ' attivo' : ''}"><span>Categoria</span><select id="f-cat" aria-label="Filtra per categoria">
+            <option value="">Tutte</option>${cats.map(c => { const k = catPerNome(c); return `<option value="${esc(c)}"${filtro.cat === c ? ' selected' : ''}>${k ? k.emoji + ' ' : ''}${esc(c)}</option>`; }).join('')}</select></label>
+          ${partner() && chi.length > 1 ? `<label class="filtro${filtro.chi ? ' attivo' : ''}"><span>Chi ha pagato</span><select id="f-chi" aria-label="Filtra per chi ha pagato">
+            <option value="">Tutti</option>${chi.map(c => `<option value="${esc(c)}"${filtro.chi === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+        </div>
+        <div class="carta" id="lista-mov">${listaFiltrata(tutti)}</div>`;
+    }
     if (S.config.foglio && S.config.foglio.url) h += '<button class="tasto secondario" data-a="apri-foglio">📄 Apri il foglio Google</button>';
     return h;
   }
@@ -1297,12 +1324,18 @@
       manuale.importo = t;
     }
     if (campo === 'm-testo') manuale.testo = e.target.value;
+    if (campo === 'f-testo') {
+      filtro.q = e.target.value;
+      const l = document.getElementById('lista-mov');
+      const m = meseVisto || meseDi(new Date());
+      if (l) l.innerHTML = listaFiltrata(S.movimenti.filter(x => x.mese === m));
+    }
   });
 
   // scorrere col dito nel mese: verso sinistra il mese dopo, verso destra quello prima
   let tocco = null;
   $app.addEventListener('touchstart', e => {
-    if (vista !== 'riepilogo' || e.touches.length !== 1 || e.target.closest('input, .cal')) { tocco = null; return; }
+    if (vista !== 'riepilogo' || e.touches.length !== 1 || e.target.closest('input, select, .cal, .filtri')) { tocco = null; return; }
     tocco = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
   }, { passive: true });
   $app.addEventListener('touchend', e => {
@@ -1320,6 +1353,7 @@
   }, { passive: true });
 
   $app.addEventListener('change', e => {
+    if (e.target.id === 'f-cat' || e.target.id === 'f-chi') { filtro[e.target.id === 'f-cat' ? 'cat' : 'chi'] = e.target.value; disegna(); return; }
     if (e.target.id === 'b-da' || e.target.id === 'b-a') {
       S.bilancio[e.target.id === 'b-da' ? 'da' : 'a'] = e.target.value; salva(); disegna(); return;
     }
@@ -1429,6 +1463,9 @@
         window.scrollTo(0, 0);
         if (vista !== 'aggiungi') sincronizza();
         break;
+      case 'f-cerca': filtro.cerca = !filtro.cerca; if (!filtro.cerca) filtro.q = '';
+        disegna(); if (filtro.cerca) { const i = document.getElementById('f-testo'); if (i) i.focus(); } return;
+      case 'f-azzera': filtro = { q: '', cat: '', chi: '', cerca: false }; break;
       case 'mese': meseVisto = spostaMese(meseVisto || meseDi(new Date()), Number(v)); break;
 
       // --- spesa a mano

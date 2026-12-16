@@ -463,3 +463,25 @@ button.cal-scelta { width: 100%; padding: 0; background: transparent; grid-templ
 button.cal-scelta.aperta .cal-icona { background: var(--accento); color: #fff; }
 :root[data-tema=notte] button.cal-scelta.aperta .cal-icona { color: #0F1A15; }
 .tasto.leggero.aggiungi-persona { color: var(--accento); font-weight: 700; }
+
+/* ---------- 0.9.7: cerca e filtri nei movimenti del mese */
+.testa-mov { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 28px 2px 8px; }
+.testa-mov h2 { margin: 0; }
+.cerca-tasto { margin: 0; padding: 7px 14px; font-size: 14px; }
+.cerca-tasto.accesa { background: var(--accento); color: #fff; border-color: var(--accento); }
+:root[data-tema=notte] .cerca-tasto.accesa { color: #0F1A15; }
+input.f-testo { margin: 0 0 8px; border-radius: 999px; padding: 11px 16px; }
+.filtri { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 2px; }
+.filtri.uno { grid-template-columns: 1fr; }
+.filtro { position: relative; margin: 0; display: flex; flex-direction: column; padding: 7px 34px 7px 14px; border-radius: 14px;
+  background: var(--carta); box-shadow: inset 0 0 0 1.5px var(--linea); font-weight: 400; min-width: 0; }
+.filtro::after { content: '▾'; position: absolute; right: 13px; top: 50%; transform: translateY(-50%); color: var(--tenue); pointer-events: none; }
+.filtro span { font-size: 11.5px; color: var(--tenue); }
+.filtro select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font: inherit; font-weight: 700; color: var(--testo);
+  padding: 0; margin: 0; width: 100%; min-width: 0; text-overflow: ellipsis; }
+.filtro select:focus { outline: none; }
+.filtro:focus-within { box-shadow: inset 0 0 0 2px var(--accento); }
+.filtro.attivo { box-shadow: inset 0 0 0 2px var(--accento); background: var(--accento-chiaro); }
+.trovate { gap: 10px; padding: 2px 0 10px; border-bottom: 1px solid var(--linea); flex-wrap: wrap; }
+.trovate .pillola { margin-top: 0; }
+input.f-testo { width: 100%; font: inherit; border: 1.5px solid var(--accento); background: var(--carta); color: var(--testo); -webkit-appearance: none; appearance: none; }
