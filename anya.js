@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.4';
+  const VERSIONE = '0.9.5';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -376,6 +376,7 @@
 
   function applicaConfig(testo) {
     if (!testo) return;
+    if (S.coda.some(o => o.op === 'config')) return;   // ho modifiche mie non ancora inviate: valgono quelle
     try {
       const c = JSON.parse(testo);
       if (Array.isArray(c.categorie) && c.categorie.length) S.config.categorie = c.categorie;
@@ -1260,6 +1261,20 @@
     occupato = false;
   }
 
+  /** Salva subito nome e persone dalle impostazioni (anche senza toccare "Salva"). */
+  function salvaPersone() {
+    const campo = document.getElementById('s-nome');
+    const nome = (campo ? campo.value.trim() : '') || S.config.nome;
+    const nuovi = impostaAltri.map(x => x.trim()).filter(x => x && x !== nome).filter((x, i, l) => l.indexOf(x) === i).join(', ');
+    if (nome === S.config.nome && nuovi === (S.config.partner || '')) return false;
+    S.config.nome = nome; S.config.partner = nuovi;
+    configCambiata();
+    return true;
+  }
+
+  // se si chiude o si nasconde l'app mentre sei nelle impostazioni, salvo lo stesso le persone
+  document.addEventListener('visibilitychange', () => { if (document.hidden && vista === 'impostazioni' && S.config && S.config.pronto) salvaPersone(); });
+
   function configCambiata() {
     S.coda = S.coda.filter(o => o.op !== 'config');
     inCoda({ op: 'config' });
@@ -1325,7 +1340,7 @@
       case 'altra-persona': bozza.altriCampi.push(''); disegna(); { const i = document.getElementById('altro-' + (bozza.altriCampi.length - 1)); if (i) i.focus(); } return;
       case 'via-persona': bozza.altriCampi.splice(Number(v), 1); bozza.partner = bozza.altriCampi.map(x => x.trim()).filter(Boolean).join(', '); break;
       case 's-altra-persona': impostaAltri.push(''); disegna(); { const i = document.getElementById('s-altro-' + (impostaAltri.length - 1)); if (i) i.focus(); } return;
-      case 's-via-persona': impostaAltri.splice(Number(v), 1); break;
+      case 's-via-persona': impostaAltri.splice(Number(v), 1); if (salvaPersone()) avviso('Tolta. Ho aggiornato le persone.'); break;
       case 'insieme': bozza.insieme = v === 'si' ? true : v === 'no' ? false : undefined; if (v === '') { bozza.partner = ''; bozza.altriCampi = ['']; } break;
       case 'avanti':
         if (passo === 1 && !bozza.nome.trim()) { avviso('Dimmi almeno il tuo nome 🙂'); return; }
@@ -1405,6 +1420,7 @@
 
       // --- navigazione
       case 'vai':
+        if (vista === 'impostazioni' && v !== 'impostazioni') salvaPersone();
         vista = v || 'oggi';
         if (vista === 'aggiungi') manuale = { importo: '', testo: '', cat: null, chi: io(), giorno: '', calMese: '' };
         if (vista === 'aggiungi') { disegna(); const i = document.getElementById('m-importo'); if (i) i.focus(); return; }
@@ -1446,13 +1462,7 @@
       }
 
       // --- impostazioni
-      case 'salva-nomi': {
-        const vecchio = S.config.nome;
-        S.config.nome = document.getElementById('s-nome').value.trim() || vecchio;
-        S.config.partner = impostaAltri.map(x => x.trim()).filter(x => x && x !== S.config.nome).filter((x, i, l) => l.indexOf(x) === i).join(', ');
-        impostaAltri = altri();
-        configCambiata(); avviso('Salvato.'); break;
-      }
+      case 'salva-nomi': salvaPersone(); avviso('Salvato.'); break;
       case 'invita': {
         const email = (document.getElementById('s-email').value || '').trim();
         if (!/^\S+@\S+\.\S+$/.test(email)) { avviso('Scrivi un\'email valida.'); return; }
