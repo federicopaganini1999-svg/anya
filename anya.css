@@ -1,0 +1,182 @@
+:root {
+  --sfondo: #F7F4EF;
+  --carta: #FFFFFF;
+  --testo: #26222E;
+  --tenue: #7A7485;
+  --linea: #E7E2DA;
+  --accento: #5B4BC4;
+  --accento-chiaro: #ECE9FB;
+  --ok: #2E8B57;
+  --attenzione: #C2410C;
+  --raggio: 16px;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+#app {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 18px 16px 96px;
+  min-height: 100vh;
+}
+
+h1 { font-size: 26px; line-height: 1.2; margin: 6px 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--tenue); margin: 26px 0 10px; font-weight: 600; }
+p { margin: 8px 0; }
+.tenue { color: var(--tenue); font-size: 14px; }
+.piccolo { font-size: 13px; }
+
+/* ---------- Anya che parla */
+.anya { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0 18px; }
+.avatar {
+  flex: none; width: 42px; height: 42px; border-radius: 50%;
+  background: var(--accento); color: #fff; display: grid; place-items: center;
+  font-weight: 700; font-size: 19px; box-shadow: 0 4px 12px rgba(91, 75, 196, .3);
+}
+.fumetto {
+  background: var(--carta); border: 1px solid var(--linea); border-radius: 4px var(--raggio) var(--raggio) var(--raggio);
+  padding: 11px 14px; flex: 1;
+}
+
+/* ---------- carte */
+.carta {
+  background: var(--carta); border: 1px solid var(--linea); border-radius: var(--raggio);
+  padding: 14px; margin: 10px 0;
+}
+.carta.evidente { border-color: var(--accento); box-shadow: 0 6px 18px rgba(91, 75, 196, .12); }
+.riga { display: flex; align-items: center; gap: 10px; }
+.riga .cresce { flex: 1; min-width: 0; }
+.cifra { font-size: 22px; font-weight: 700; white-space: nowrap; }
+.negozio { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.domanda { margin: 12px 0 8px; font-weight: 600; }
+
+/* ---------- tasti */
+button {
+  font: inherit; border: 0; cursor: pointer; border-radius: 12px;
+  transition: transform .08s ease, background .15s ease;
+}
+button:active { transform: scale(.97); }
+.tasto {
+  display: block; width: 100%; padding: 14px 16px; margin: 8px 0;
+  background: var(--accento); color: #fff; font-weight: 600; font-size: 16px;
+}
+.tasto.secondario { background: var(--accento-chiaro); color: var(--accento); }
+.tasto.leggero { background: transparent; color: var(--tenue); font-weight: 500; }
+.tasto:disabled { opacity: .5; }
+
+.scelte { display: flex; flex-wrap: wrap; gap: 8px; }
+.scelta {
+  padding: 10px 13px; background: var(--sfondo); color: var(--testo); border: 1px solid var(--linea);
+  font-size: 15px;
+}
+.scelta.preferita { background: var(--accento-chiaro); border-color: var(--accento); color: var(--accento); font-weight: 600; }
+.scelta.attiva { background: var(--accento); border-color: var(--accento); color: #fff; }
+.scelta.via { color: var(--tenue); background: transparent; border-style: dashed; }
+
+.piccolo-tasto {
+  background: transparent; color: var(--accento); padding: 6px 8px; font-size: 14px; font-weight: 600;
+}
+.piccolo-tasto.rosso { color: var(--attenzione); }
+
+/* ---------- movimenti */
+.movimento { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--linea); }
+.movimento:last-child { border-bottom: 0; }
+.movimento .emoji { font-size: 22px; width: 32px; text-align: center; }
+.movimento .cresce { flex: 1; min-width: 0; }
+.etichetta {
+  display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 99px;
+  background: var(--accento-chiaro); color: var(--accento); font-weight: 600; margin-left: 4px;
+}
+
+/* ---------- moduli */
+label { display: block; font-weight: 600; margin: 14px 0 6px; }
+input[type=text], input[type=number], input[type=email] {
+  width: 100%; padding: 13px 14px; font: inherit; border: 1px solid var(--linea); border-radius: 12px;
+  background: var(--carta); color: var(--testo);
+}
+input:focus { outline: 2px solid var(--accento); border-color: transparent; }
+
+/* ---------- barra in alto e passi */
+.testata { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.marchio { font-weight: 800; font-size: 20px; color: var(--accento); letter-spacing: -0.02em; }
+.passi { display: flex; gap: 6px; margin: 4px 0 18px; }
+.passi span { flex: 1; height: 4px; border-radius: 4px; background: var(--linea); }
+.passi span.fatto { background: var(--accento); }
+
+.totale { display: flex; align-items: baseline; justify-content: space-between; }
+.totale .cifra { font-size: 28px; }
+
+.stato { display: flex; gap: 10px; align-items: center; padding: 10px 0; }
+.pallino { width: 10px; height: 10px; border-radius: 50%; background: var(--attenzione); flex: none; }
+.pallino.ok { background: var(--ok); }
+
+/* ---------- avviso in basso */
+.avviso {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+  background: var(--testo); color: #fff; padding: 12px 16px; border-radius: 12px;
+  max-width: calc(100% - 32px); font-size: 15px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2);
+  display: flex; gap: 14px; align-items: center; z-index: 10;
+}
+.avviso[hidden] { display: none; }
+.avviso { width: min(488px, calc(100% - 32px)); justify-content: space-between; }
+.avviso button { background: transparent; color: #C9C0FF; font-weight: 700; padding: 0; }
+
+.vuoto { text-align: center; padding: 26px 10px; color: var(--tenue); }
+.vuoto .grande { font-size: 38px; }
+.prova-banner {
+  background: #FFF4D6; border: 1px solid #F1D48A; color: #7A5A00; border-radius: 12px;
+  padding: 8px 12px; font-size: 13px; margin-bottom: 10px;
+}
+
+/* ---------- 0.2: barra in basso, sincronizzazione, riepilogo, saldo */
+#app { padding-bottom: 110px; }
+.barra {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+  display: flex; justify-content: center; gap: 4px;
+  background: rgba(255, 255, 255, .96); border-top: 1px solid var(--linea);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  backdrop-filter: blur(8px);
+}
+.barra button {
+  flex: 1; max-width: 170px; background: transparent; color: var(--tenue);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 4px; font-size: 12px; font-weight: 600; border-radius: 12px;
+}
+.barra button span { font-size: 20px; line-height: 1; }
+.barra button.attiva { color: var(--accento); background: var(--accento-chiaro); }
+.avviso { bottom: calc(86px + env(safe-area-inset-bottom)); }
+
+.sinc { font-size: 12px; color: var(--tenue); display: flex; align-items: center; gap: 2px; text-align: right; }
+.sinc.errore { color: var(--attenzione); }
+.sinc .piccolo-tasto { padding: 4px 6px; font-size: 12px; }
+
+button.carta { display: flex; width: 100%; text-align: left; font: inherit; color: inherit; }
+.cliccabile { cursor: pointer; }
+.totale { align-items: center; }
+.saldo { font-size: 18px; margin-top: 2px; }
+.grande-saldo { font-size: 22px; margin: 4px 0 6px; }
+.grande-cifra { font-size: 34px; }
+
+.mesi { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 4px; font-size: 17px; text-transform: capitalize; }
+.mesi .piccolo-tasto { font-size: 26px; padding: 2px 14px; }
+.mesi .piccolo-tasto:disabled { opacity: .25; }
+
+.barra-cat { padding: 7px 0; }
+.traccia { height: 8px; border-radius: 8px; background: var(--sfondo); margin-top: 6px; overflow: hidden; }
+.traccia div { height: 100%; border-radius: 8px; background: var(--accento); }
+
+/* ---------- 0.3: versione web (comando iPhone) */
+.guida ol { margin: 6px 0 10px; padding-left: 20px; }
+.guida li { margin: 7px 0; }
+.guida code { background: var(--sfondo); padding: 1px 5px; border-radius: 6px; font-size: 14px; }
+.link-comando {
+  font: 13px/1.4 ui-monospace, Menlo, monospace; background: var(--sfondo); border: 1px dashed var(--linea);
+  border-radius: 10px; padding: 10px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all;
+}

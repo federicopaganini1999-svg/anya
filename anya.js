@@ -1,0 +1,1066 @@
+/* =====================================================================
+ * ANYA - spese di casa senza fatica (prototipo 0.3)
+ *
+ * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
+ * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
+ * dietro le quinte: e' il backup e il "punto d'incontro" tra due telefoni.
+ *
+ *   - Ogni spesa si salva PRIMA sul telefono e va in una coda di invio: funziona anche senza rete.
+ *   - Sincronizza = invia la coda al foglio, poi rilegge il foglio (cosi' vedi anche le spese del partner).
+ *   - Persone e categorie stanno nella scheda nascosta "Anya" del foglio: uguali su tutti i telefoni.
+ *   - Il partner si unisce cosi': tu lo inviti (email) -> lui installa Anya -> "Mi hanno invitato"
+ *     -> sceglie il foglio dal selettore di Google (Anya vede solo quel file).
+ *
+ * Aperta in un browser (senza il guscio Android) parte in MODALITA' PROVA: niente Google, niente notifiche.
+ * ===================================================================== */
+'use strict';
+(function () {
+
+  const N = window.AnyaNativo || null;
+  const PROVA = !N;
+  const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
+  const $app = document.getElementById('app');
+  const $avviso = document.getElementById('avviso');
+
+  const CATEGORIE_BASE = [
+    ['spesa', '🛒', 'Spesa'], ['bar', '🍽️', 'Ristoranti e bar'], ['benzina', '⛽', 'Benzina'],
+    ['casa', '🏠', 'Casa'], ['bollette', '💡', 'Bollette'], ['salute', '💊', 'Salute'],
+    ['trasporti', '🚗', 'Auto e trasporti'], ['svago', '🎉', 'Svago'], ['vestiti', '👕', 'Abbigliamento'],
+    ['animali', '🐾', 'Animali'], ['regali', '🎁', 'Regali'], ['altro', '📦', 'Altro'],
+  ].map(([id, emoji, nome]) => ({ id, emoji, nome, comune: true }));
+  const BASE_ATTIVE = ['spesa', 'bar', 'benzina', 'casa', 'bollette', 'salute', 'svago', 'altro'];
+  const PAREGGIO = 'Pareggio';
+  const INTESTAZIONE = ['ID', 'Data', 'Mese', 'Importo', 'Negozio', 'Categoria', 'Chi', 'Da dove', 'Nota', 'Tipo', 'Da dividere'];
+
+  // ------------------------------------------------------------------ stato salvato sul telefono
+  function nuovo() {
+    return {
+      versione: 2, config: null, attesa: [], movimenti: [], coda: [], abitudini: {}, soglia: 3,
+      ultimaSinc: 0, erroreSinc: '',
+    };
+  }
+  function carica() {
+    try {
+      const s = JSON.parse(localStorage.getItem('anya') || 'null');
+      if (!s || !s.versione) return nuovo();
+      return Object.assign(nuovo(), s, { versione: 2 });
+    } catch (e) { return nuovo(); }
+  }
+  function salva() {
+    try { localStorage.setItem('anya', JSON.stringify(S)); } catch (e) { /* pieno o non disponibile */ }
+  }
+
+  let S = carica();
+  let vista = 'oggi';                 // oggi | riepilogo | aggiungi | impostazioni
+  let passo = S.config && S.config.foglio ? 4 : 0;
+  let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
+  let bozza = { nome: '', partner: '', categorie: CATEGORIE_BASE.filter(c => BASE_ATTIVE.includes(c.id)) };
+  let manuale = { importo: '', testo: '', cat: null, chi: '' };
+  let meseVisto = null;               // 'YYYY-MM' nel riepilogo
+  let occupato = false;
+  let conferma = null;                // tasti "premi due volte"
+  let sincInCorso = false;
+
+  // ------------------------------------------------------------------ piccoli aiuti
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+  const euro = x => fmt.format(Number(x) || 0);
+  const due = n => String(n).padStart(2, '0');
+  const meseDi = d => `${d.getFullYear()}-${due(d.getMonth() + 1)}`;
+  const dataTesto = d => `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())} ${due(d.getHours())}:${due(d.getMinutes())}`;
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const tondo = x => Math.round(Number(x) * 100) / 100;
+  const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  const nomeMese = m => { const [a, n] = m.split('-').map(Number); return `${MESI[n - 1]} ${a}`; };
+  const spostaMese = (m, d) => { const [a, n] = m.split('-').map(Number); return meseDi(new Date(a, n - 1 + d, 1)); };
+  const categorie = () => (S.config && S.config.categorie) || bozza.categorie;
+  const cat = id => categorie().find(c => c.id === id);
+  const catPerNome = nome => categorie().find(c => c.nome === nome);
+  const io = () => (S.config && S.config.nome) || '';
+  const partner = () => (S.config && S.config.partner) || '';
+
+  function quandoBreve(t) {
+    const d = new Date(t), oggi = new Date();
+    const ora = `${due(d.getHours())}:${due(d.getMinutes())}`;
+    if (d.toDateString() === oggi.toDateString()) return `oggi ${ora}`;
+    const ieri = new Date(oggi); ieri.setDate(oggi.getDate() - 1);
+    if (d.toDateString() === ieri.toDateString()) return `ieri ${ora}`;
+    return `${d.getDate()} ${MESI[d.getMonth()].slice(0, 3)} ${ora}`;
+  }
+  const quandoDi = m => new Date(String(m.data).replace(' ', 'T')).getTime() || Date.now();
+
+  let timerAvviso = null;
+  function avviso(testo, azione, fn) {
+    clearTimeout(timerAvviso);
+    $avviso.innerHTML = `<span>${esc(testo)}</span>` + (azione ? `<button type="button">${esc(azione)}</button>` : '');
+    $avviso.hidden = false;
+    if (azione) $avviso.querySelector('button').onclick = () => { $avviso.hidden = true; fn(); };
+    timerAvviso = setTimeout(() => { $avviso.hidden = true; }, azione ? 8000 : 4500);
+  }
+  function errore(e) {
+    const m = (e && e.message) || String(e);
+    avviso(m.replace(/^(CONFIG|SELETTORE):\s*/, '⚙️ '));
+  }
+
+  // ------------------------------------------------------------------ ponte con il telefono
+  let seq = 0;
+  const inAttesa = {};
+  function nativo(nome, ...arg) {
+    return new Promise(res => {
+      const id = nome[0] + (++seq);
+      inAttesa[id] = res;
+      N[nome](id, ...arg);
+    });
+  }
+  function risolvi(id, valore) {
+    const r = inAttesa[id];
+    if (r) { delete inAttesa[id]; r(valore); }
+  }
+  window.__anyaRisposta = (id, status, testo) => risolvi(id, { status, testo });
+  window.__anyaToken = (id, token, err) => risolvi(id, { token, errore: err });
+  window.__anyaFoglio = (id, file, token, err) => risolvi(id, { file, token, errore: err });
+
+  // ------------------------------------------------------------------ Google
+  const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+  const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+  const enc = encodeURIComponent;
+  let tok = null, tokQuando = 0;
+
+  async function token(forza) {
+    if (!forza && tok && Date.now() - tokQuando < 40 * 60e3) return tok;
+    const r = await nativo('token');
+    if (!r.token) throw new Error(r.errore || 'Accesso Google non riuscito.');
+    tok = r.token;
+    tokQuando = Date.now();
+    return tok;
+  }
+
+  async function google(metodo, url, corpo) {
+    for (let tentativo = 0; tentativo < 2; tentativo++) {
+      const t = await token(tentativo > 0);
+      const r = await nativo('http', metodo, url,
+        JSON.stringify({ Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }),
+        corpo ? JSON.stringify(corpo) : '');
+      if (r.status === 401 && tentativo === 0) { tok = null; continue; }
+      if (r.status < 200 || r.status >= 300) throw new Error(erroreGoogle(r));
+      try { return r.testo ? JSON.parse(r.testo) : {}; } catch (e) { return {}; }
+    }
+    throw new Error('Google non mi fa entrare: riprova.');
+  }
+
+  function erroreGoogle(r) {
+    if (!r.status) return 'RETE';
+    try {
+      const j = JSON.parse(r.testo);
+      const m = j.error && j.error.message;
+      if (m) {
+        if (r.status === 403 && /has not been used|is disabled|not enabled/i.test(m)) {
+          const api = /drive/i.test(m) ? 'Google Drive API' : /picker/i.test(m) ? 'Google Picker API' : 'Google Sheets API';
+          return `CONFIG: su Google Cloud va attivata la "${api}" (LEGGIMI, passo 2).`;
+        }
+        if (r.status === 404) return 'Non trovo più il foglio: forse è stato cancellato o non è più condiviso con te.';
+        return 'Google: ' + m;
+      }
+    } catch (e) { /* risposta non JSON */ }
+    return `Errore Google (${r.status}).`;
+  }
+
+  function colonna(n) {            // 0 -> A, 1 -> B ...
+    let s = '';
+    n += 1;
+    while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+
+  // ------------------------------------------------------------------ il foglio
+  /** Quello che i telefoni condividono: persone e categorie (scheda nascosta "Anya", cella A1). */
+  function configComune() {
+    const c = S.config;
+    return { versione: 2, persone: [c.nome, c.partner].filter(Boolean), categorie: c.categorie };
+  }
+
+  async function creaFoglio() {
+    if (PROVA) { S.config.foglio = { id: 'prova', url: '', movId: 0, riepId: 1, anno: new Date().getFullYear(), sep: ',' }; salva(); return; }
+    const f = await google('POST', SHEETS, {
+      properties: { title: 'Anya · Spese' + (S.config.nome ? ' di ' + S.config.nome : ''), locale: 'it_IT', timeZone: 'Europe/Rome' },
+      sheets: [
+        { properties: { title: 'Movimenti', gridProperties: { frozenRowCount: 1 } } },
+        { properties: { title: 'Riepilogo', gridProperties: { frozenRowCount: 1, frozenColumnCount: 1 } } },
+        { properties: { title: 'Anya', hidden: true } },
+      ],
+    });
+    S.config.foglio = { id: f.spreadsheetId, url: f.spreadsheetUrl, movId: f.sheets[0].properties.sheetId, riepId: f.sheets[1].properties.sheetId };
+    salva();
+    const F = S.config.foglio;
+    await google('POST', `${SHEETS}/${F.id}/values:batchUpdate`, {
+      valueInputOption: 'RAW',
+      data: [
+        { range: 'Movimenti!A1:K1', values: [INTESTAZIONE] },
+        { range: 'Anya!A1', values: [[JSON.stringify(configComune())]] },
+        { range: 'Anya!A2', values: [['Impostazioni di Anya (persone e categorie). Non modificare.']] },
+      ],
+    });
+    const valuta = { numberFormat: { type: 'CURRENCY', pattern: '#,##0.00 "€"' } };
+    const grassetto = id => ({ repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: 'userEnteredFormat.textFormat.bold' } });
+    await google('POST', `${SHEETS}/${F.id}:batchUpdate`, {
+      requests: [
+        grassetto(F.movId), grassetto(F.riepId),
+        { repeatCell: { range: { sheetId: F.movId, startRowIndex: 1, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: valuta }, fields: 'userEnteredFormat.numberFormat' } },
+        { updateDimensionProperties: { range: { sheetId: F.movId, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 }, properties: { hiddenByUser: true }, fields: 'hiddenByUser' } },
+        { updateDimensionProperties: { range: { sheetId: F.movId, dimension: 'COLUMNS', startIndex: 1, endIndex: 11 }, properties: { pixelSize: 130 }, fields: 'pixelSize' } },
+        { repeatCell: { range: { sheetId: F.riepId, startRowIndex: 1, startColumnIndex: 1 }, cell: { userEnteredFormat: valuta }, fields: 'userEnteredFormat.numberFormat' } },
+      ],
+    });
+    await scriviRiepilogo();
+  }
+
+  /** Scheda Riepilogo del foglio (per chi lo apre): mesi x categorie, con formule. */
+  async function scriviRiepilogo(sep) {
+    if (PROVA || !S.config.foglio) return;
+    const F = S.config.foglio;
+    sep = sep || F.sep || ',';
+    const anno = new Date().getFullYear();
+    const nomi = S.config.categorie.map(c => c.nome);
+    const ultima = colonna(nomi.length);
+    const righe = [['Mese', ...nomi, 'Totale']];
+    for (let m = 1; m <= 12; m++) {
+      const r = m + 1;
+      righe.push(["'" + `${anno}-${due(m)}`,
+        ...nomi.map((_, i) => `=SUMIFS(Movimenti!$D:$D${sep}Movimenti!$C:$C${sep}$A${r}${sep}Movimenti!$F:$F${sep}${colonna(i + 1)}$1)`),
+        `=SUM(B${r}:${ultima}${r})`]);
+    }
+    righe.push(['Totale ' + anno, ...nomi.map((_, i) => `=SUM(${colonna(i + 1)}2:${colonna(i + 1)}13)`), `=SUM(B14:${ultima}14)`]);
+    await google('POST', `${SHEETS}/${F.id}/values/${enc('Riepilogo!A1:ZZ200')}:clear`, {});
+    await google('PUT', `${SHEETS}/${F.id}/values/${enc('Riepilogo!A1')}?valueInputOption=USER_ENTERED`, { values: righe });
+    if (!F.sep) {
+      // con alcune impostazioni di lingua le formule vogliono ";" al posto di ","
+      if (sep === ',') {
+        const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Riepilogo!B2')}`);
+        const x = v.values && v.values[0] && v.values[0][0];
+        if (typeof x === 'string' && x.startsWith('#')) return scriviRiepilogo(';');
+      }
+      F.sep = sep;
+    }
+    F.anno = anno;
+    salva();
+  }
+
+  const riga = m => [m.id, m.data, m.mese, m.importo, m.negozio, m.categoria, m.chi || '', m.fonte || '', m.nota || '', m.tipo || 'spesa', m.diviso ? 'sì' : 'no'];
+
+  function daRiga(r) {
+    const [id, data, mese, importo, negozio, categoria, chi, fonte, nota, tipo, diviso] = r;
+    const c = catPerNome(categoria);
+    const t = tipo || 'spesa';
+    return {
+      id: String(id), data: String(data || ''), mese: String(mese || String(data || '').slice(0, 7)),
+      importo: tondo(typeof importo === 'number' ? importo : parseFloat(String(importo).replace(/[^\d,.-]/g, '').replace(',', '.')) || 0),
+      negozio: negozio || '', categoria: categoria || '', catId: c ? c.id : '', emoji: t === 'pareggio' ? '🤝' : (c ? c.emoji : '🏷️'),
+      chi: chi || '', fonte: fonte || '', nota: nota || '', tipo: t,
+      diviso: diviso ? /^s/i.test(String(diviso)) : (c ? c.comune !== false : true),
+    };
+  }
+
+  async function cancellaRiga(id) {
+    const F = S.config.foglio;
+    const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Movimenti!A:A')}`);
+    const i = (v.values || []).findIndex(r => String(r[0]) === id);
+    if (i < 1) return;                 // non c'e' piu' (gia' tolta, anche dall'altro telefono): va bene cosi'
+    await google('POST', `${SHEETS}/${F.id}:batchUpdate`,
+      { requests: [{ deleteDimension: { range: { sheetId: F.movId, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } }] });
+  }
+
+  // ------------------------------------------------------------------ sincronizzazione
+  /** Invia la coda al foglio, poi rilegge foglio e impostazioni comuni. */
+  async function sincronizza(forza) {
+    if (!S.config || !S.config.foglio || sincInCorso) return;
+    if (PROVA) { S.coda = []; S.ultimaSinc = Date.now(); salva(); return; }
+    if (!forza && !S.coda.length && Date.now() - S.ultimaSinc < 20e3) return;
+    sincInCorso = true;
+    disegna();
+    const F = S.config.foglio;
+    try {
+      // 1) invia quello che e' stato fatto sul telefono
+      while (S.coda.length) {
+        const op = S.coda[0];
+        if (op.op === 'aggiungi') {
+          await google('POST', `${SHEETS}/${F.id}/values/${enc('Movimenti!A:K')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: [op.riga] });
+        } else if (op.op === 'togli') {
+          await cancellaRiga(op.id);
+        } else if (op.op === 'config') {
+          await google('PUT', `${SHEETS}/${F.id}/values/${enc('Anya!A1')}?valueInputOption=RAW`, { values: [[JSON.stringify(configComune())]] });
+          await scriviRiepilogo();
+        }
+        S.coda.shift();
+        salva();
+      }
+      // 2) rileggi tutto (anche le spese dell'altro telefono)
+      const r = await google('GET', `${SHEETS}/${F.id}/values:batchGet?ranges=${enc('Movimenti!A2:K')}&ranges=${enc('Anya!A1')}&valueRenderOption=UNFORMATTED_VALUE`);
+      const [mov, conf] = r.valueRanges || [];
+      applicaConfig(conf && conf.values && conf.values[0] && conf.values[0][0]);
+      const vecchi = Object.fromEntries(S.movimenti.map(m => [m.id, m]));
+      S.movimenti = ((mov && mov.values) || []).filter(x => x[0]).map(x => {
+        const m = daRiga(x);
+        const v = vecchi[m.id];
+        if (v) { m.auto = v.auto; m.origine = v.origine; }   // cosa sa solo questo telefono
+        return m;
+      }).sort((a, b) => (a.data < b.data ? 1 : -1));
+      if (F.anno && F.anno !== new Date().getFullYear()) await scriviRiepilogo();
+      S.ultimaSinc = Date.now();
+      S.erroreSinc = '';
+    } catch (e) {
+      if (e.message === 'ACCEDI' && WEB && navigator.onLine && Date.now() - Number(localStorage.getItem('anyaUltimoRitorno') || 0) > 10 * 60e3) {
+        // web: l'accesso Google dura un'ora. Lo rinnovo da sola (di solito senza schermate) e torno qui
+        localStorage.setItem('anyaUltimoRitorno', String(Date.now()));
+        salva();
+        N.accedi('sinc', true);
+        return;
+      }
+      S.erroreSinc = e.message === 'RETE' ? 'Sei offline: invio appena torna la rete.' : e.message;
+    }
+    sincInCorso = false;
+    salva();
+    disegna();
+  }
+
+  function applicaConfig(testo) {
+    if (!testo) return;
+    try {
+      const c = JSON.parse(testo);
+      if (Array.isArray(c.categorie) && c.categorie.length) S.config.categorie = c.categorie;
+      if (Array.isArray(c.persone)) {
+        const altri = c.persone.filter(p => p && p !== S.config.nome);
+        if (c.persone.includes(S.config.nome)) S.config.partner = altri[0] || '';
+      }
+    } catch (e) { /* cella non valida: tengo quella locale */ }
+  }
+
+  function inCoda(op) {
+    S.coda.push(op);
+    salva();
+    sincronizza();
+  }
+
+  // ------------------------------------------------------------------ unirsi a un foglio condiviso
+  async function unisciti() {
+    let idFile, conf, url = '', sheets = [];
+    if (PROVA) {
+      idFile = 'prova';
+      conf = { persone: ['Erica'], categorie: CATEGORIE_BASE.filter(c => BASE_ATTIVE.includes(c.id)) };
+    } else {
+      const s = await nativo('scegliFoglio');
+      if (!s.file) throw new Error(s.errore || 'Non hai scelto nessun foglio.');
+      if (s.token) { tok = s.token; tokQuando = Date.now(); }
+      idFile = s.file.split(',')[0];
+      const info = await google('GET', `${SHEETS}/${idFile}?fields=spreadsheetUrl,sheets.properties(sheetId,title)`);
+      url = info.spreadsheetUrl;
+      sheets = (info.sheets || []).map(x => x.properties);
+      const v = await google('GET', `${SHEETS}/${idFile}/values/${enc('Anya!A1')}`).catch(() => ({}));
+      try { conf = JSON.parse(v.values[0][0]); } catch (e) { conf = null; }
+      if (!conf) throw new Error('Questo foglio non è di Anya: scegli quello che ti hanno condiviso ("Anya · Spese di …").');
+    }
+    const id = t => (sheets.find(x => x.title === t) || {}).sheetId;
+    S.config = {
+      nome: '', partner: '', categorie: conf.categorie, persone: conf.persone || [], pronto: false, unito: true,
+      foglio: { id: idFile, url, movId: PROVA ? 0 : id('Movimenti'), riepId: PROVA ? 1 : id('Riepilogo'), anno: new Date().getFullYear(), sep: ',' },
+    };
+    salva();
+  }
+
+  // ------------------------------------------------------------------ abitudini (impara da sola)
+  const chiaveNegozio = n => (n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 30);
+
+  function abitudine(p) {
+    const k = chiaveNegozio(p.negozio);
+    const a = S.abitudini[k];
+    if (!S.soglia || !k || !a || a.di_fila < S.soglia || !cat(a.cat)) return null;
+    if (partner() && !a.chi) return null;
+    const imp = (a.importi || []).filter(Boolean).sort((x, y) => x - y);
+    if (p.importo && imp.length) {
+      const medio = imp[Math.floor(imp.length / 2)];
+      if (p.importo < medio / 3 || p.importo > medio * 3) return null;   // cifra strana: meglio chiedere
+    }
+    return a;
+  }
+  function impara(p, catId, chi) {
+    const k = chiaveNegozio(p.negozio);
+    if (!k) return;
+    const a = S.abitudini[k] || { cat: null, chi: '', di_fila: 0, importi: [] };
+    a.di_fila = a.cat === catId && (a.chi || '') === (chi || '') ? a.di_fila + 1 : 1;
+    a.cat = catId;
+    a.chi = chi || '';
+    if (p.importo) a.importi = (a.importi || []).concat(p.importo).slice(-10);
+    S.abitudini[k] = a;
+  }
+  function dimentica(p) {
+    const a = S.abitudini[chiaveNegozio(p && p.negozio)];
+    if (a) a.di_fila = 0;
+  }
+  function preferita(p) {
+    const a = S.abitudini[chiaveNegozio(p.negozio)];
+    return a && cat(a.cat) ? a.cat : null;
+  }
+
+  // ------------------------------------------------------------------ pagamenti e movimenti
+  function aggiornaCoda() {
+    if (!N || !S.config || !S.config.pronto) return;
+    let nuovi = [];
+    try { nuovi = JSON.parse(N.svuotaCoda() || '[]'); } catch (e) { nuovi = []; }
+    if (!nuovi.length) return;
+    for (const p of nuovi) if (!S.attesa.some(a => a.id === p.id)) S.attesa.push(p);
+    salva();
+    automatici();
+  }
+
+  function automatici() {
+    for (const p of S.attesa.slice()) {
+      if (p.fidata !== true || p.chiedi) continue;
+      const a = abitudine(p);
+      if (a) segna(p, a.cat, a.chi, true);
+    }
+  }
+
+  /** Segna una spesa: subito sul telefono, poi in coda per il foglio. */
+  function segna(p, catId, chi, auto) {
+    const c = cat(catId);
+    if (!c) return;
+    const d = new Date(p.quando || Date.now());
+    const origine = Object.assign({}, p);
+    delete origine.scelta;
+    const m = {
+      id: 'A' + uid(), data: dataTesto(d), mese: meseDi(d), importo: tondo(p.importo),
+      negozio: p.negozio || '', categoria: c.nome, catId, emoji: c.emoji, chi: chi || io(),
+      fonte: p.fonte || p.nomeApp || 'a mano', nota: p.nota || '', tipo: 'spesa',
+      diviso: !!partner() && c.comune !== false, auto: !!auto, origine,
+    };
+    S.attesa = S.attesa.filter(x => x.id !== p.id);
+    S.movimenti.unshift(m);
+    if (!auto) impara(p, catId, chi);
+    inCoda({ op: 'aggiungi', id: m.id, riga: riga(m) });
+    const dove = `${c.emoji} ${c.nome}` + (partner() ? ` (${m.chi})` : '');
+    if (auto) avviso(`${euro(m.importo)} da ${m.negozio}: in ${dove}, come al solito.`, 'Sbagliato', () => togli(m, true));
+    else avviso(`Segnata: ${euro(m.importo)} in ${dove}.`, 'Annulla', () => togli(m));
+    disegna();
+  }
+
+  /** Toglie un movimento (anche dell'altra persona). rimetti = torna tra quelli da sistemare. */
+  function togli(m, rimetti) {
+    S.movimenti = S.movimenti.filter(x => x.id !== m.id);
+    const iAgg = S.coda.findIndex(o => o.op === 'aggiungi' && o.id === m.id);
+    if (iAgg >= 0) { S.coda.splice(iAgg, 1); salva(); }     // non era ancora partita: basta toglierla dalla coda
+    else inCoda({ op: 'togli', id: m.id });
+    if (m.origine) dimentica(m.origine);
+    if (rimetti && m.origine) S.attesa.unshift(Object.assign({}, m.origine, { chiedi: true }));
+    salva();
+    disegna();
+    avviso(rimetti ? 'Tolta. Dimmi tu dove va.' : 'Tolta.');
+  }
+
+  function segui(p, si) {
+    if (N) N.impostaApp(p.app, si ? 'si' : 'no');
+    if (si) S.attesa.forEach(x => { if (x.app === p.app) x.fidata = true; });
+    else S.attesa = S.attesa.filter(x => x.app !== p.app || x.fidata === true);
+    salva();
+    disegna();
+    if (si) automatici();
+    else avviso(`Ok, non guardo più le notifiche di ${p.nomeApp}.`);
+  }
+
+  function simula() {
+    if (N) { N.simula(); return; }
+    const es = [['Esselunga', 23.4], ['Bar Centrale', 4.2], ['Q8 Via Roma', 45]][Math.floor(Math.random() * 3)];
+    S.attesa.push({ id: uid(), quando: Date.now(), app: 'prova', nomeApp: 'Google Wallet (prova)', importo: es[1], negozio: es[0], fidata: true, prova: true });
+    salva();
+    automatici();
+    disegna();
+  }
+
+  /** Solo modalita' prova: una spesa "arrivata" dal telefono del partner. */
+  function simulaPartner() {
+    const es = [['Conad', 31.8, 'spesa'], ['Farmacia', 12.5, 'salute'], ['Enel', 64, 'bollette'], ['Pizzeria Da Gino', 38, 'bar']][Math.floor(Math.random() * 4)];
+    const c = cat(es[2]) || categorie()[0];
+    const d = new Date();
+    S.movimenti.unshift({ id: 'P' + uid(), data: dataTesto(d), mese: meseDi(d), importo: es[1], negozio: es[0], categoria: c.nome, catId: c.id, emoji: c.emoji, chi: partner(), fonte: 'Google Wallet', tipo: 'spesa', diviso: c.comune !== false });
+    salva();
+    disegna();
+    avviso(`${partner()} ha segnato ${euro(es[1])} da ${es[0]}.`);
+  }
+
+  // ------------------------------------------------------------------ conti
+  const spese = lista => lista.filter(m => m.tipo !== 'pareggio');
+
+  /** Quanto l'altra persona deve a te (negativo = sei tu che devi). Spese "da dividere" a meta'. */
+  function saldo() {
+    const a = io(), b = partner();
+    let s = 0;
+    for (const m of S.movimenti) {
+      if (m.tipo === 'pareggio') s += m.chi === a ? m.importo : m.chi === b ? -m.importo : 0;
+      else if (m.diviso) s += m.chi === a ? m.importo / 2 : m.chi === b ? -m.importo / 2 : 0;
+    }
+    return tondo(s);
+  }
+
+  function pareggia() {
+    const s = saldo();
+    if (!s) return;
+    const debitore = s > 0 ? partner() : io();
+    const d = new Date();
+    const m = { id: 'A' + uid(), data: dataTesto(d), mese: meseDi(d), importo: Math.abs(s), negozio: `${debitore} ha saldato`, categoria: PAREGGIO, catId: '', emoji: '🤝', chi: debitore, fonte: 'a mano', nota: '', tipo: 'pareggio', diviso: false };
+    S.movimenti.unshift(m);
+    inCoda({ op: 'aggiungi', id: m.id, riga: riga(m) });
+    avviso('Pari! Ho segnato il pareggio.', 'Annulla', () => togli(m));
+  }
+
+  // ------------------------------------------------------------------ disegno
+  function disegna() {
+    if (!S.config || !S.config.pronto) { $app.innerHTML = configurazione(); return; }
+    const corpo = vista === 'aggiungi' ? vistaAggiungi()
+      : vista === 'impostazioni' ? vistaImpostazioni()
+      : vista === 'riepilogo' ? vistaRiepilogo()
+      : vistaOggi();
+    $app.innerHTML = corpo + (vista === 'aggiungi' ? '' : barra());
+  }
+
+  const anya = testo => `<div class="anya"><div class="avatar">A</div><div class="fumetto">${testo}</div></div>`;
+  const bannerProva = () => PROVA ? '<div class="prova-banner">Modalità prova nel browser: niente Google e niente notifiche vere.</div>' : '';
+
+  function barra() {
+    const t = [['oggi', '🏠', 'Oggi'], ['riepilogo', '📊', 'Riepilogo'], ['impostazioni', '⚙️', 'Impostazioni']];
+    return `<nav class="barra">${t.map(([v, e, n]) => `<button class="${vista === v ? 'attiva' : ''}" data-a="vai" data-v="${v}"><span>${e}</span>${n}</button>`).join('')}</nav>`;
+  }
+
+  function statoSinc() {
+    if (PROVA) return '';
+    if (sincInCorso) return '<div class="sinc">↻ Aggiorno…</div>';
+    if (S.erroreSinc === 'ACCEDI') return `<div class="sinc errore">Google scollegato${S.coda.length ? ` · ${S.coda.length} da inviare` : ''} <button class="piccolo-tasto" data-a="accedi">Ricollega</button></div>`;
+    if (S.erroreSinc) return `<div class="sinc errore">${esc(S.erroreSinc.replace(/^(CONFIG|SELETTORE):\s*/, ''))}${S.coda.length ? ` · ${S.coda.length} da inviare` : ''} <button class="piccolo-tasto" data-a="sinc">Riprova</button></div>`;
+    if (S.coda.length) return `<div class="sinc">${S.coda.length} da inviare… <button class="piccolo-tasto" data-a="sinc">Invia ora</button></div>`;
+    if (S.ultimaSinc) return `<div class="sinc">Aggiornato ${esc(quandoBreve(S.ultimaSinc))} <button class="piccolo-tasto" data-a="sinc">↻</button></div>`;
+    return '';
+  }
+
+  function righeMovimenti(lista) {
+    return lista.map(m => `
+      <div class="movimento">
+        <div class="emoji">${m.emoji || '•'}</div>
+        <div class="cresce"><div class="negozio">${esc(m.negozio || m.categoria)}${m.auto ? '<span class="etichetta">da sola</span>' : ''}</div>
+          <div class="tenue piccolo">${esc(m.tipo === 'pareggio' ? 'Pareggio' : m.categoria)}${partner() && m.chi ? ' · ' + esc(m.chi) : ''} · ${esc(quandoBreve(quandoDi(m)))}${S.coda.some(o => o.id === m.id) ? ' · ⏳' : ''}</div></div>
+        <div style="text-align:right"><div><b>${euro(m.importo)}</b></div>
+          <button class="piccolo-tasto rosso" data-a="${m.auto ? 'sbagliato' : 'togli'}" data-id="${esc(m.id)}">${conferma === 'togli:' + m.id ? 'Sicuro?' : m.auto ? '↩️ Sbagliato' : '↩️ Togli'}</button></div>
+      </div>`).join('');
+  }
+
+  // ---------- configurazione guidata
+  function configurazione() {
+    const passi = modo === 'unisciti' ? [0, 1, 4] : [0, 1, 2, 3, 4];
+    const barraPassi = `<div class="passi">${passi.map(i => `<span class="${i <= passo ? 'fatto' : ''}"></span>`).join('')}</div>`;
+    let h = `<div class="testata"><span class="marchio">Anya</span></div>${bannerProva()}${barraPassi}`;
+
+    if (passo === 0) {
+      h += anya('Ciao! Sono <b>Anya</b>. Tengo io i conti delle spese: quando paghi col telefono ti chiedo solo <b>dove metterla</b>, con un tocco.');
+      h += `<div class="carta">
+        <p>✓ Riepiloghi del mese e conti di coppia, tutto qui dentro.</p>
+        <p>✓ Una copia sempre aggiornata in un <b>foglio Google tuo</b>.</p>
+        <p>✓ Niente computer acceso, niente account da creare.</p>
+      </div>
+      <button class="tasto" data-a="inizia" data-v="nuovo">Cominciamo</button>
+      <button class="tasto secondario" data-a="inizia" data-v="unisciti">Mi hanno invitato: unisciti</button>`;
+    } else if (modo === 'unisciti' && passo === 1) {
+      if (!S.config || !S.config.foglio) {
+        h += anya('Perfetto! Chi usa già Anya ti ha condiviso il suo foglio spese (ti è arrivata un\'email da Google). Ora sceglilo: potrò vedere <b>solo quel foglio</b>.');
+        h += `<button class="tasto" data-a="scegli-foglio" ${occupato ? 'disabled' : ''}>${occupato ? 'Apro il foglio…' : 'Scegli il foglio condiviso'}</button>
+          <button class="tasto leggero" data-a="indietro">Indietro</button>`;
+      } else {
+        const pers = S.config.persone || [];
+        h += anya('Trovato! E tu chi sei?');
+        h += `<div class="scelte">${pers.map(p => `<button class="scelta preferita" data-a="sono" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+          ${pers.length < 2 ? `<label for="nome">Oppure scrivi il tuo nome</label>
+          <div class="riga"><input id="nome" class="cresce" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Erica">
+          <button class="tasto secondario" style="width:auto;margin:0" data-a="sono-nuovo">Sono io</button></div>` : ''}`;
+      }
+    } else if (passo === 1) {
+      h += anya('Come ti chiami? E se dividi le spese con qualcuno, dimmi anche il suo nome: così ti chiedo chi ha pagato e tengo i conti tra voi.');
+      h += `<label for="nome">Il tuo nome</label>
+        <input id="nome" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Fede" autocomplete="given-name">
+        <label for="partner">Con chi dividi le spese? <span class="tenue">(facoltativo)</span></label>
+        <input id="partner" type="text" data-campo="partner" value="${esc(bozza.partner)}" placeholder="lascia vuoto se le spese sono solo tue">
+        <button class="tasto" data-a="avanti">Avanti</button>
+        <button class="tasto leggero" data-a="indietro">Indietro</button>`;
+    } else if (passo === 2) {
+      const tutte = CATEGORIE_BASE.concat(bozza.categorie.filter(c => !CATEGORIE_BASE.some(b => b.id === c.id)));
+      h += anya('Dove vanno di solito i soldi? Tocca le categorie che ti servono. Potrai cambiarle quando vuoi.');
+      h += `<div class="scelte">${tutte.map(c => {
+        const on = bozza.categorie.some(x => x.id === c.id);
+        return `<button class="scelta ${on ? 'attiva' : ''}" data-a="cat-bozza" data-id="${esc(c.id)}">${c.emoji} ${esc(c.nome)}</button>`;
+      }).join('')}</div>
+        <label for="nuova-cat">Aggiungi una categoria tua</label>
+        <div class="riga"><input id="nuova-cat" class="cresce" type="text" placeholder="es. 🐶 Johnny  oppure  Palestra">
+        <button class="tasto secondario" style="width:auto;margin:0" data-a="cat-nuova-bozza">Aggiungi</button></div>
+        <button class="tasto" data-a="avanti" ${bozza.categorie.length < 2 ? 'disabled' : ''}>Avanti</button>
+        <button class="tasto leggero" data-a="indietro">Indietro</button>`;
+    } else if (passo === 3) {
+      h += anya('Ora creo il tuo <b>foglio spese</b> nel tuo Google Drive: è la tua copia di sicurezza e, se vuoi, il punto d\'incontro con il telefono di ' + (esc(bozza.partner.trim()) || 'chi vuoi') + '. Potrò vedere <b>solo i file che creo io</b>.');
+      h += `<button class="tasto" data-a="crea-foglio" ${occupato ? 'disabled' : ''}>${occupato ? 'Creo il foglio…' : 'Collega Google e crea il foglio'}</button>
+        <button class="tasto leggero" data-a="indietro" ${occupato ? 'disabled' : ''}>Indietro</button>`;
+    } else if (WEB) {
+      h += anya('Ultima cosa: sull\'iPhone i pagamenti me li porta l\'app <b>Comandi</b>. Si prepara una volta sola, in un paio di minuti: poi quando paghi col telefono mi apro io e ti chiedo dove metterla.');
+      h += guidaComando();
+      h += '<button class="tasto" data-a="fine">Fatto, iniziamo!</button><button class="tasto leggero" data-a="fine">Lo faccio dopo</button>';
+    } else {
+      const ascolto = PROVA || N.ascoltoAttivo();
+      const avvisi = PROVA || N.avvisiPermessi();
+      h += anya('Ultima cosa: per accorgermi dei pagamenti devo <b>leggere le notifiche</b> del Wallet e della banca. Guardo solo quelle con una cifra in euro; delle altre non salvo niente.');
+      h += `<div class="carta">
+        <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce"><b>Leggere le notifiche</b><div class="tenue piccolo">Impostazioni → Accesso alle notifiche → Anya</div></div>
+          ${ascolto ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button>'}</div>
+        <div class="stato"><span class="pallino ${avvisi ? 'ok' : ''}"></span><div class="cresce"><b>Mandarti gli avvisi</b><div class="tenue piccolo">"Hai pagato 23,40 €: dove la metto?"</div></div>
+          ${avvisi ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-avvisi">Attiva</button>'}</div>
+      </div>
+      <button class="tasto" data-a="fine">${ascolto ? 'Fatto, iniziamo!' : 'Lo faccio dopo'}</button>`;
+    }
+    return h;
+  }
+
+  // ---------- comando iPhone (versione web)
+  function guidaComando() {
+    const link = N && N.linkComando ? N.linkComando() : '';
+    return `<div class="carta guida">
+      <p><b>Nell'app Comandi dell'iPhone:</b></p>
+      <ol>
+        <li>Apri <b>Comandi</b> → scheda <b>Automazione</b> → <b>+</b> → scegli <b>Transazione</b>.</li>
+        <li>Seleziona le tue carte e scegli <b>Esegui immediatamente</b>. Poi tocca <b>Nuovo comando vuoto</b>.</li>
+        <li>Aggiungi l'azione <b>Codifica URL</b> e come testo metti la variabile <b>Importo</b> (tocca <i>Input comando</i> e scegli Importo).</li>
+        <li>Aggiungi un'altra <b>Codifica URL</b> con la variabile <b>Esercente</b> (il negozio).</li>
+        <li>Aggiungi l'azione <b>Apri URL</b> e componi: questo link + il primo testo codificato + <code>&amp;negozio=</code> + il secondo testo codificato.</li>
+      </ol>
+      ${link ? `<div class="link-comando">${esc(link)}</div><button class="tasto secondario" data-a="copia-link">📋 Copia il link</button>` : ''}
+      <p class="tenue piccolo">Funziona con i pagamenti Apple Pay nei negozi, non con gli acquisti online. Se un pagamento non arriva, lo aggiungi a mano.</p>
+      <button class="tasto leggero" data-a="simula">Prova con un pagamento finto</button>
+    </div>`;
+  }
+
+  // ---------- oggi
+  function vistaOggi() {
+    const oggi = new Date(), questo = meseDi(oggi);
+    const delMese = spese(S.movimenti.filter(m => m.mese === questo));
+    const tot = delMese.reduce((s, m) => s + m.importo, 0);
+    const n = S.attesa.length;
+    const ascolto = PROVA || N.ascoltoAttivo();
+
+    let h = `<div class="testata"><span class="marchio">Anya</span>${statoSinc()}</div>${bannerProva()}`;
+    h += anya(n
+      ? `${esc(io() || 'Ciao')}, ${n === 1 ? 'c\'è un pagamento' : `ci sono ${n} pagamenti`} da sistemare.`
+      : `Tutto in ordine${io() ? ', ' + esc(io()) : ''}. Al prossimo pagamento ti chiedo io dove metterlo.`);
+
+    if (!ascolto) {
+      h += `<div class="carta"><div class="riga"><span class="pallino"></span><div class="cresce"><b>Non vedo le notifiche</b><div class="tenue piccolo">Senza questo permesso non mi accorgo dei pagamenti.</div></div>
+        <button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button></div></div>`;
+    }
+    h += S.attesa.map(cartaPagamento).join('');
+    if (!n) {
+      h += `<div class="carta vuoto"><div class="grande">☕</div><p>Nessun pagamento in sospeso.</p>
+        <button class="tasto secondario" data-a="simula">Prova con un pagamento finto</button></div>`;
+    }
+
+    h += `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Speso a ${MESI[oggi.getMonth()]}</div><div class="cifra">${euro(tot)}</div></div>
+      <span class="tenue">Riepilogo ›</span></button>`;
+    if (partner()) h += cartaSaldo(true);
+    h += `<button class="tasto" data-a="vai" data-v="aggiungi">＋ Aggiungi una spesa a mano</button>`;
+
+    if (S.movimenti.length) h += `<h2>Ultimi movimenti</h2><div class="carta">${righeMovimenti(S.movimenti.slice(0, 10))}</div>`;
+    return h;
+  }
+
+  function cartaPagamento(p) {
+    const testa = `<div class="riga"><div class="cresce"><div class="negozio">${esc(p.negozio || 'Negozio sconosciuto')}</div>
+      <div class="tenue piccolo">${esc(p.nomeApp || '')} · ${esc(quandoBreve(p.quando))}</div></div>
+      <div class="cifra">${euro(p.importo)}</div></div>`;
+
+    if (p.fidata !== true) {          // app mai vista: e' davvero un pagamento?
+      return `<div class="carta evidente">${testa}
+        <p class="tenue piccolo">«${esc((p.titolo || '') + ' — ' + (p.testo || ''))}»</p>
+        <div class="domanda">È un'app con cui paghi? Se sì, da ora seguo i suoi pagamenti.</div>
+        <div class="scelte">
+          <button class="scelta preferita" data-a="segui" data-id="${esc(p.id)}" data-v="si">Sì, seguila</button>
+          <button class="scelta via" data-a="segui" data-id="${esc(p.id)}" data-v="no">No, ignorala</button>
+        </div></div>`;
+    }
+    if (p.scelta && partner()) {   // secondo tasto: chi ha pagato
+      const c = cat(p.scelta);
+      return `<div class="carta evidente">${testa}
+        <div class="domanda">${c ? c.emoji + ' ' + esc(c.nome) : ''}: chi ha pagato?</div>
+        <div class="scelte">
+          ${[io(), partner()].map(nm => `<button class="scelta preferita" data-a="chi" data-id="${esc(p.id)}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}
+          <button class="scelta via" data-a="scelta-indietro" data-id="${esc(p.id)}">↩ Indietro</button>
+        </div></div>`;
+    }
+    const pref = preferita(p);
+    const ordinate = categorie().slice().sort((a, b) => (b.id === pref) - (a.id === pref));
+    return `<div class="carta evidente">${testa}
+      <div class="domanda">${p.chiedi ? 'Ok, dove la metto allora?' : 'Dove la metto?'}</div>
+      <div class="scelte">${ordinate.map(c => `<button class="scelta ${c.id === pref ? 'preferita' : ''}" data-a="categoria" data-id="${esc(p.id)}" data-v="${esc(c.id)}">${c.id === pref ? '⭐ ' : ''}${c.emoji} ${esc(c.nome)}</button>`).join('')}
+        <button class="scelta via" data-a="ignora" data-id="${esc(p.id)}">✖ Non è una spesa</button></div></div>`;
+  }
+
+  function cartaSaldo(breve) {
+    const s = saldo();
+    const testo = !s ? 'Siete pari 👌' : s > 0 ? `${esc(partner())} ti deve <b>${euro(s)}</b>` : `Devi <b>${euro(-s)}</b> a ${esc(partner())}`;
+    if (breve) return `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Conti con ${esc(partner())}</div><div class="saldo">${testo}</div></div><span class="tenue">›</span></button>`;
+    return `<div class="carta"><div class="tenue">Conti con ${esc(partner())}</div><div class="saldo grande-saldo">${testo}</div>
+      <p class="tenue piccolo">Le spese "da dividere" valgono a metà per ciascuno. Le categorie solo di chi paga si scelgono nelle impostazioni.</p>
+      ${s ? `<button class="tasto secondario" data-a="pareggia">${conferma === 'pareggia' ? `Confermi? ${esc(s > 0 ? partner() : io())} ha dato ${euro(Math.abs(s))}` : '🤝 Segna che avete pareggiato'}</button>` : ''}</div>`;
+  }
+
+  // ---------- riepilogo
+  function vistaRiepilogo() {
+    const questo = meseDi(new Date());
+    const m = meseVisto || questo;
+    const delMese = spese(S.movimenti.filter(x => x.mese === m));
+    const prima = spese(S.movimenti.filter(x => x.mese === spostaMese(m, -1)));
+    const tot = delMese.reduce((s, x) => s + x.importo, 0);
+    const totPrima = prima.reduce((s, x) => s + x.importo, 0);
+    const perCat = {};
+    for (const x of delMese) perCat[x.categoria] = (perCat[x.categoria] || 0) + x.importo;
+    const righe = Object.entries(perCat).sort((a, b) => b[1] - a[1]);
+    const max = righe.length ? righe[0][1] : 1;
+    const diff = totPrima ? Math.round((tot - totPrima) / totPrima * 100) : null;
+
+    let h = `<div class="testata"><span class="marchio">Riepilogo</span>${statoSinc()}</div>${bannerProva()}
+      <div class="mesi"><button class="piccolo-tasto" data-a="mese" data-v="-1" aria-label="Mese prima">‹</button>
+        <b>${nomeMese(m)}</b>
+        <button class="piccolo-tasto" data-a="mese" data-v="1" ${m >= questo ? 'disabled' : ''} aria-label="Mese dopo">›</button></div>
+      <div class="carta"><div class="tenue">Speso</div><div class="cifra grande-cifra">${euro(tot)}</div>
+        <div class="tenue piccolo">${delMese.length} ${delMese.length === 1 ? 'spesa' : 'spese'}${diff === null ? '' : ` · ${diff > 0 ? '+' : ''}${diff}% rispetto a ${nomeMese(spostaMese(m, -1)).split(' ')[0]}`}</div></div>`;
+
+    if (righe.length) {
+      h += `<h2>Per categoria</h2><div class="carta">${righe.map(([nome, v]) => {
+        const c = catPerNome(nome);
+        return `<div class="barra-cat"><div class="riga"><span class="cresce">${c ? c.emoji : '🏷️'} ${esc(nome)}</span><b>${euro(v)}</b></div>
+          <div class="traccia"><div style="width:${Math.max(3, v / max * 100)}%"></div></div></div>`;
+      }).join('')}</div>`;
+    } else {
+      h += '<div class="carta vuoto"><p>Nessuna spesa in questo mese.</p></div>';
+    }
+
+    if (partner()) {
+      const chi = [io(), partner()].map(p => [p, delMese.filter(x => x.chi === p).reduce((s, x) => s + x.importo, 0)]);
+      h += `<h2>Chi ha pagato</h2><div class="carta">${chi.map(([p, v]) => `<div class="riga" style="padding:6px 0"><span class="cresce">${esc(p)}</span><b>${euro(v)}</b></div>`).join('')}</div>`;
+      h += cartaSaldo(false);
+    }
+    const tutti = S.movimenti.filter(x => x.mese === m);
+    if (tutti.length) h += `<h2>Movimenti di ${nomeMese(m).split(' ')[0]}</h2><div class="carta">${righeMovimenti(tutti)}</div>`;
+    if (S.config.foglio && S.config.foglio.url) h += '<button class="tasto secondario" data-a="apri-foglio">📄 Apri il foglio Google</button>';
+    return h;
+  }
+
+  // ---------- spesa a mano
+  function vistaAggiungi() {
+    return `<div class="testata"><button class="piccolo-tasto" data-a="vai" data-v="oggi">← Indietro</button></div>
+      ${anya('Quanto hai speso, e per cosa?')}
+      <label for="m-importo">Importo (€)</label>
+      <input id="m-importo" type="number" inputmode="decimal" step="0.01" min="0" data-campo="m-importo" value="${esc(manuale.importo)}" placeholder="es. 12,50">
+      <label for="m-testo">Cosa / dove <span class="tenue">(facoltativo)</span></label>
+      <input id="m-testo" type="text" data-campo="m-testo" value="${esc(manuale.testo)}" placeholder="es. pizzeria, farmacia, Amazon">
+      <label>Categoria</label>
+      <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'attiva' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${x.emoji} ${esc(x.nome)}</button>`).join('')}</div>
+      ${partner() ? `<label>Chi ha pagato</label><div class="scelte">${[io(), partner()].map(nm => `<button class="scelta ${manuale.chi === nm ? 'attiva' : ''}" data-a="m-chi" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : ''}
+      <button class="tasto" data-a="m-segna">Segna la spesa</button>`;
+  }
+
+  // ---------- impostazioni
+  function vistaImpostazioni() {
+    const c = S.config;
+    let app = {};
+    try { app = N ? JSON.parse(N.elencoApp() || '{}') : {}; } catch (e) { app = {}; }
+    const chiavi = Object.keys(app);
+    const ascolto = PROVA || N.ascoltoAttivo();
+    return `<div class="testata"><span class="marchio">Impostazioni</span>${statoSinc()}</div>${bannerProva()}
+
+      <h2>Persone</h2>
+      <div class="carta">
+        <label for="s-nome" style="margin-top:0">Il tuo nome</label><input id="s-nome" type="text" value="${esc(c.nome)}">
+        <label for="s-partner">Con chi dividi le spese</label><input id="s-partner" type="text" value="${esc(c.partner)}" placeholder="vuoto = solo tue">
+        <button class="tasto secondario" data-a="salva-nomi">Salva</button>
+        ${c.partner && !c.unito ? `<label for="s-email">Invita ${esc(c.partner)} sul suo telefono</label>
+          <input id="s-email" type="email" placeholder="la sua email Google (Gmail)">
+          <button class="tasto" data-a="invita" ${occupato ? 'disabled' : ''}>${occupato ? 'Invio…' : 'Condividi il foglio e invita'}</button>
+          <p class="tenue piccolo">Gli arriva un'email da Google. Poi installa Anya e tocca "Mi hanno invitato".</p>` : ''}
+        ${PROVA && c.partner ? `<button class="tasto leggero" data-a="simula-partner">Prova: una spesa dal telefono di ${esc(c.partner)}</button>` : ''}
+      </div>
+
+      <h2>Categorie</h2>
+      <div class="carta">
+        ${c.categorie.map(x => `<div class="movimento"><div class="emoji">${x.emoji}</div><div class="cresce">${esc(x.nome)}
+            ${c.partner ? `<div><button class="piccolo-tasto" style="padding:2px 0" data-a="cat-comune" data-v="${esc(x.id)}">${x.comune !== false ? '👥 da dividere' : '👤 solo di chi paga'}</button></div>` : ''}</div>
+          <button class="piccolo-tasto rosso" data-a="cat-togli" data-v="${esc(x.id)}">Togli</button></div>`).join('')}
+        <div class="riga" style="margin-top:10px"><input id="s-nuova-cat" class="cresce" type="text" placeholder="es. 🐶 Johnny  oppure  Palestra">
+          <button class="tasto secondario" style="width:auto;margin:0" data-a="cat-aggiungi">Aggiungi</button></div>
+        <p class="tenue piccolo">Valgono su tutti i telefoni collegati. Le spese già segnate restano col nome vecchio.</p>
+      </div>
+
+      <h2>Impara da sola</h2>
+      <div class="carta">
+        <p class="tenue">Se per lo stesso negozio scegli la stessa categoria più volte di fila, poi la segno da sola (e ti lascio il tasto "Sbagliato").</p>
+        <div class="scelte">${[[0, 'Mai'], [2, 'Dopo 2 volte'], [3, 'Dopo 3 volte'], [5, 'Dopo 5 volte']].map(([v, t]) =>
+          `<button class="scelta ${S.soglia === v ? 'attiva' : ''}" data-a="soglia" data-v="${v}">${t}</button>`).join('')}</div>
+      </div>
+
+      ${WEB ? `<h2>Pagamenti dall'iPhone</h2>${guidaComando()}` : `<h2>Notifiche</h2>
+      <div class="carta">
+        <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce">Leggere le notifiche dei pagamenti</div>
+          ${ascolto ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button>'}</div>
+        ${chiavi.length ? '<p class="tenue piccolo">App che hai già deciso:</p>' + chiavi.map(k => `<div class="movimento"><div class="cresce">${esc(app[k].nome)}</div>
+          <button class="piccolo-tasto ${app[k].stato === 'si' ? '' : 'rosso'}" data-a="app-cambia" data-id="${esc(k)}" data-v="${app[k].stato === 'si' ? 'no' : 'si'}">${app[k].stato === 'si' ? '✓ seguita' : '✖ ignorata'}</button></div>`).join('') : ''}
+        <p class="tenue piccolo">Google Wallet lo seguo sempre. Per le altre app (banca, PayPal…) ti chiedo la prima volta.</p>
+        <button class="tasto secondario" data-a="simula">Prova con un pagamento finto</button>
+      </div>`}
+
+      <h2>Foglio Google</h2>
+      <div class="carta">
+        <p class="tenue piccolo">È la copia di sicurezza${c.partner ? ' e il punto d\'incontro con il telefono di ' + esc(c.partner) : ''}. Non serve aprirlo, ma è tuo.</p>
+        ${c.foglio && c.foglio.url ? '<button class="tasto secondario" data-a="apri-foglio">📄 Apri il foglio</button>' : ''}
+        <button class="tasto secondario" data-a="sinc">↻ Aggiorna adesso</button>
+        <button class="tasto leggero" data-a="rifai-riepilogo">Rifai la scheda Riepilogo del foglio</button>
+      </div>
+
+      <h2>Ricomincia</h2>
+      <div class="carta">
+        <p class="tenue piccolo">Cancella Anya da questo telefono. Il foglio nel Drive resta com'è.</p>
+        <button class="tasto leggero" style="color:var(--attenzione)" data-a="ricomincia">${conferma === 'ricomincia' ? 'Sicuro? Tocca di nuovo' : 'Ricomincia da capo'}</button>
+      </div>
+      <p class="tenue piccolo" style="text-align:center">Anya · prototipo 0.3${WEB ? " · web" : ""}</p>`;
+  }
+
+  // ------------------------------------------------------------------ categorie scritte dall'utente
+  function categoriaDaTesto(t) {
+    t = (t || '').trim();
+    if (!t) return null;
+    const m = t.match(/^(\p{Extended_Pictographic}[️‍\p{Extended_Pictographic}]*)\s*(.*)$/u);
+    const emoji = m ? m[1] : '🏷️';
+    const nome = (m ? m[2] : t).trim().slice(0, 30);
+    if (!nome) return null;
+    return { id: 'c' + uid(), emoji, nome: nome.charAt(0).toUpperCase() + nome.slice(1), comune: true };
+  }
+
+  // ------------------------------------------------------------------ crea / unisciti (con l'accesso Google del web)
+  /** Web: prima di parlare con Google serve l'accesso, che passa per una pagina di Google e torna qui. */
+  function serveAccesso(dopo) {
+    if (!WEB || N.haToken()) return false;
+    try { sessionStorage.setItem('anyaBozza', JSON.stringify({ bozza, modo })); } catch (e) { /* niente */ }
+    N.accedi(dopo);
+    return true;
+  }
+
+  async function azioneCreaFoglio() {
+    if (serveAccesso('crea-foglio')) return;
+    occupato = true; disegna();
+    S.config = { nome: bozza.nome.trim(), partner: bozza.partner.trim(), categorie: bozza.categorie.slice(), pronto: false };
+    try {
+      await creaFoglio();
+      passo = 4;
+    } catch (err) {
+      if (!S.config.foglio) S.config = null;      // il foglio non c'e': si riprova
+      else passo = 4;                              // c'e' ma la formattazione non e' andata: si va avanti
+      errore(err);
+    }
+    occupato = false; salva();
+  }
+
+  async function azioneScegliFoglio() {
+    if (serveAccesso('scegli-foglio')) return;
+    occupato = true; disegna();
+    try { await unisciti(); } catch (err) { S.config = null; errore(err); }
+    occupato = false;
+  }
+
+  function configCambiata() {
+    S.coda = S.coda.filter(o => o.op !== 'config');
+    inCoda({ op: 'config' });
+  }
+
+  // ------------------------------------------------------------------ tocchi
+  $app.addEventListener('input', e => {
+    const campo = e.target.dataset.campo;
+    if (!campo) return;
+    if (campo === 'nome' || campo === 'partner') bozza[campo] = e.target.value;
+    if (campo === 'm-importo') manuale.importo = e.target.value;
+    if (campo === 'm-testo') manuale.testo = e.target.value;
+  });
+
+  $app.addEventListener('click', async e => {
+    const b = e.target.closest('[data-a]');
+    if (!b || b.disabled) return;
+    const a = b.dataset.a, id = b.dataset.id, v = b.dataset.v;
+    const p = id ? S.attesa.find(x => x.id === id) : null;
+    const prima = conferma;
+    conferma = null;
+
+    switch (a) {
+      // --- configurazione
+      case 'inizia': modo = v; passo = 1; break;
+      case 'avanti':
+        if (passo === 1 && !bozza.nome.trim()) { avviso('Dimmi almeno il tuo nome 🙂'); return; }
+        passo++; break;
+      case 'indietro':
+        if (modo === 'unisciti') { passo = 0; S.config = null; salva(); break; }
+        passo = Math.max(0, passo - 1); break;
+      case 'cat-bozza': {
+        const i = bozza.categorie.findIndex(c => c.id === id);
+        if (i >= 0) bozza.categorie.splice(i, 1);
+        else bozza.categorie.push(CATEGORIE_BASE.find(c => c.id === id) || { id, emoji: '🏷️', nome: id, comune: true });
+        break;
+      }
+      case 'cat-nuova-bozza': {
+        const c = categoriaDaTesto(document.getElementById('nuova-cat').value);
+        if (c) bozza.categorie.push(c);
+        break;
+      }
+      case 'crea-foglio': await azioneCreaFoglio(); break;
+      case 'scegli-foglio': await azioneScegliFoglio(); break;
+      case 'accedi': if (WEB) N.accedi('sinc'); return;
+      case 'copia-link':
+        try { await navigator.clipboard.writeText(N.linkComando()); avviso('Link copiato.'); } catch (err) { avviso('Tieni premuto sul link per copiarlo.'); }
+        return;
+      case 'sono':
+      case 'sono-nuovo': {
+        const nome = (a === 'sono' ? v : bozza.nome).trim();
+        if (!nome) { avviso('Scrivi il tuo nome.'); return; }
+        const pers = S.config.persone || [];
+        S.config.nome = nome;
+        S.config.partner = pers.find(x => x !== nome) || '';
+        if (!pers.includes(nome)) { S.config.persone = pers.concat(nome); S.coda.push({ op: 'config' }); }
+        passo = 4; salva(); break;
+      }
+      case 'permesso-ascolto': if (N) N.apriPermessoNotifiche(); return;
+      case 'permesso-avvisi': if (N) N.chiediAvvisi(); return;
+      case 'fine':
+        S.config.pronto = true; vista = 'oggi'; salva(); aggiornaCoda(); sincronizza(true); break;
+
+      // --- pagamenti
+      case 'categoria':
+        if (!p) return;
+        if (partner()) { p.scelta = v; break; }
+        segna(p, v, '', false); return;
+      case 'chi': if (p) segna(p, p.scelta, v, false); return;
+      case 'scelta-indietro': if (p) delete p.scelta; break;
+      case 'segui': if (p) segui(p, v === 'si'); return;
+      case 'ignora':
+        S.attesa = S.attesa.filter(x => x.id !== id); salva();
+        avviso('Ok, la lascio stare.'); break;
+      case 'togli': {
+        const m = S.movimenti.find(x => x.id === id);
+        if (!m) return;
+        if (prima !== 'togli:' + id) { conferma = 'togli:' + id; break; }
+        togli(m); return;
+      }
+      case 'sbagliato': { const m = S.movimenti.find(x => x.id === id); if (m) togli(m, true); return; }
+      case 'simula': simula(); return;
+      case 'simula-partner': simulaPartner(); return;
+      case 'sinc': S.erroreSinc = ''; await sincronizza(true); return;
+      case 'pareggia':
+        if (prima !== 'pareggia') { conferma = 'pareggia'; break; }
+        pareggia(); break;
+
+      // --- navigazione
+      case 'vai':
+        vista = v || 'oggi';
+        if (vista === 'aggiungi') manuale = { importo: '', testo: '', cat: null, chi: io() };
+        if (vista === 'riepilogo') meseVisto = meseDi(new Date());
+        window.scrollTo(0, 0);
+        if (vista !== 'aggiungi') sincronizza();
+        break;
+      case 'mese': meseVisto = spostaMese(meseVisto || meseDi(new Date()), Number(v)); break;
+
+      // --- spesa a mano
+      case 'm-cat': manuale.cat = v; break;
+      case 'm-chi': manuale.chi = v; break;
+      case 'm-segna': {
+        const imp = parseFloat(String(manuale.importo).replace(',', '.'));
+        if (!(imp > 0)) { avviso('Scrivi quanto hai speso.'); return; }
+        if (!manuale.cat) { avviso('Scegli una categoria.'); return; }
+        vista = 'oggi';
+        segna({ id: uid(), quando: Date.now(), importo: imp, negozio: manuale.testo.trim(), fonte: 'a mano', fidata: true },
+          manuale.cat, partner() ? manuale.chi : '', false);
+        return;
+      }
+
+      // --- impostazioni
+      case 'salva-nomi': {
+        const vecchio = S.config.nome;
+        S.config.nome = document.getElementById('s-nome').value.trim() || vecchio;
+        S.config.partner = document.getElementById('s-partner').value.trim();
+        configCambiata(); avviso('Salvato.'); break;
+      }
+      case 'invita': {
+        const email = (document.getElementById('s-email').value || '').trim();
+        if (!/^\S+@\S+\.\S+$/.test(email)) { avviso('Scrivi un\'email valida.'); return; }
+        if (PROVA) { avviso(`(prova) Invito mandato a ${email}.`); return; }
+        occupato = true; disegna();
+        try {
+          await google('POST', `${DRIVE}/${S.config.foglio.id}/permissions?sendNotificationEmail=true&emailMessage=${enc(`${io()} ti ha invitato a tenere i conti di casa con Anya. Installa Anya e tocca "Mi hanno invitato".`)}`,
+            { role: 'writer', type: 'user', emailAddress: email });
+          avviso(`Fatto: ho condiviso il foglio con ${email}.`);
+        } catch (err) { errore(err); }
+        occupato = false; break;
+      }
+      case 'cat-togli':
+        if (S.config.categorie.length <= 2) { avviso('Tienine almeno due.'); return; }
+        S.config.categorie = S.config.categorie.filter(c => c.id !== v);
+        configCambiata(); break;
+      case 'cat-aggiungi': {
+        const c = categoriaDaTesto(document.getElementById('s-nuova-cat').value);
+        if (!c) return;
+        S.config.categorie.push(c);
+        configCambiata(); break;
+      }
+      case 'cat-comune': {
+        const c = cat(v);
+        if (c) { c.comune = c.comune === false; configCambiata(); }
+        break;
+      }
+      case 'soglia': S.soglia = Number(v); salva(); break;
+      case 'app-cambia': if (N) N.impostaApp(id, v); break;
+      case 'apri-foglio': if (N && S.config.foglio.url) N.apriLink(S.config.foglio.url); return;
+      case 'rifai-riepilogo':
+        try { await scriviRiepilogo(); avviso('Riepilogo del foglio rifatto.'); } catch (err) { errore(err); }
+        return;
+      case 'ricomincia':
+        if (prima !== 'ricomincia') { conferma = 'ricomincia'; break; }
+        S = nuovo(); salva(); vista = 'oggi'; passo = 0; modo = 'nuovo'; break;
+      default: return;
+    }
+    disegna();
+  });
+
+  // tasto "indietro" di Android
+  window.__anyaIndietro = () => {
+    if (S.config && S.config.pronto && vista !== 'oggi') { vista = 'oggi'; disegna(); return true; }
+    if ((!S.config || !S.config.pronto) && passo > 0 && passo < 4 && !occupato) {
+      if (modo === 'unisciti') { passo = 0; S.config = null; } else passo--;
+      disegna(); return true;
+    }
+    return false;
+  };
+
+  // chiamata dal telefono all'apertura e quando arriva un pagamento
+  window.__anyaAggiorna = () => {
+    aggiornaCoda();
+    disegna();
+    if (S.config && S.config.pronto) sincronizza();
+  };
+
+  disegna();
+  if (PROVA) automatici();
+
+  // versione web: riprendi quello che stavi facendo prima dell'accesso Google, poi aggiorna
+  if (WEB) {
+    const msg = N.avvisoIniziale();
+    if (msg) avviso(msg);
+    const dopo = N.dopo();
+    let salvata = null;
+    try { salvata = JSON.parse(sessionStorage.getItem('anyaBozza') || 'null'); sessionStorage.removeItem('anyaBozza'); } catch (e) { salvata = null; }
+    if (salvata) { bozza = salvata.bozza; modo = salvata.modo; }
+    if (dopo === 'crea-foglio' && (!S.config || !S.config.foglio)) { modo = 'nuovo'; passo = 3; azioneCreaFoglio().then(disegna); }
+    else if (dopo === 'scegli-foglio' && (!S.config || !S.config.foglio)) { modo = 'unisciti'; passo = 1; azioneScegliFoglio().then(disegna); }
+    else window.__anyaAggiorna();
+  }
+})();
