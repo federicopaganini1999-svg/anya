@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.5';
+  const VERSIONE = '0.9.6';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -691,7 +691,7 @@
         h += anya('Trovato! E tu chi sei?');
         h += `<div class="scelte">${pers.map(p => `<button class="scelta preferita" data-a="sono" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>
           ${pers.length < 2 ? `<label for="nome">Oppure scrivi il tuo nome</label>
-          <div class="riga"><input id="nome" class="cresce" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Erica">
+          <div class="riga"><input id="nome" class="cresce" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="Il tuo nome">
           <button class="tasto secondario" style="width:auto;margin:0" data-a="sono-nuovo">Sono io</button></div>` : ''}`;
       }
     } else if (passo === 1 && bozza.insieme === undefined) {
@@ -706,10 +706,10 @@
         ? 'Bene! Come vi chiamate? Così quando arriva una spesa ti chiedo chi ha pagato e tengo io i conti tra voi.'
         : 'Perfetto. Come ti chiami?');
       h += `<label for="nome">Il tuo nome</label>
-        <input id="nome" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="es. Fede" autocomplete="given-name">
+        <input id="nome" type="text" data-campo="nome" value="${esc(bozza.nome)}" placeholder="Il tuo nome" autocomplete="given-name">
         ${bozza.insieme ? (() => { const l = (bozza.altriCampi = bozza.altriCampi || [bozza.partner || '']);
           return `<label for="altro-0">${l.length > 1 ? 'E le altre persone?' : 'E l\'altra persona?'}</label>
-          ${l.map((x, i) => `<div class="riga campo-persona"><input id="altro-${i}" class="cresce" type="text" data-campo="altro-${i}" value="${esc(x)}" placeholder="${['es. Erica', 'es. Luca', 'es. Sara', 'es. Marco'][i % 4]}">
+          ${l.map((x, i) => `<div class="riga campo-persona"><input id="altro-${i}" class="cresce" type="text" data-campo="altro-${i}" value="${esc(x)}" placeholder="Nome">
             ${i ? `<button class="pillola rossa" data-a="via-persona" data-v="${i}" aria-label="Togli questa persona">✕</button>` : ''}</div>`).join('')}
           <button class="tasto leggero aggiungi-persona" data-a="altra-persona">＋ Aggiungi un'altra persona</button>`; })() : ''}
         <button class="tasto" data-a="avanti">Avanti</button>
@@ -722,7 +722,7 @@
         return `<button class="scelta ${on ? 'attiva' : ''}" data-a="cat-bozza" data-id="${esc(c.id)}">${c.emoji} ${esc(c.nome)}</button>`;
       }).join('')}</div>
         <label for="nuova-cat">Aggiungi una categoria tua</label>
-        <div class="riga"><input id="nuova-cat" class="cresce" type="text" placeholder="es. 🐶 Johnny  oppure  Palestra">
+        <div class="riga"><input id="nuova-cat" class="cresce" type="text" placeholder="Nuova categoria">
         <button class="tasto secondario" style="width:auto;margin:0" data-a="cat-nuova-bozza">Aggiungi</button></div>
         <button class="tasto" data-a="avanti" ${bozza.categorie.length < 2 ? 'disabled' : ''}>Avanti</button>
         <button class="tasto leggero" data-a="indietro">Indietro</button>`;
@@ -1157,7 +1157,7 @@
       <div class="carta">
         <label for="s-nome" style="margin-top:0">Il tuo nome</label><input id="s-nome" type="text" value="${esc(c.nome)}">
         ${impostaAltri.length ? `<label for="s-altro-0">Le altre persone</label>` : ''}
-        ${impostaAltri.map((x, i) => `<div class="riga campo-persona"><input id="s-altro-${i}" class="cresce" type="text" data-campo="s-altro-${i}" value="${esc(x)}" placeholder="Nome, es. Erica">
+        ${impostaAltri.map((x, i) => `<div class="riga campo-persona"><input id="s-altro-${i}" class="cresce" type="text" data-campo="s-altro-${i}" value="${esc(x)}" placeholder="Nome">
           <button class="pillola rossa" data-a="s-via-persona" data-v="${i}" aria-label="Togli questa persona">✕</button></div>`).join('')}
         <button class="tasto leggero aggiungi-persona" data-a="s-altra-persona">＋ Aggiungi una persona</button>
         <button class="tasto secondario" data-a="salva-nomi">Salva</button>
