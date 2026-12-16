@@ -666,7 +666,7 @@
     return `<div class="carta guida">
       <p><b>Nell'app Comandi dell'iPhone:</b></p>
       <ol>
-        <li>Apri <b>Comandi</b> → scheda <b>Automazione</b> → <b>+</b> → scegli <b>Transazione</b>.</li>
+        <li>Apri <b>Comandi</b> → scheda <b>Automazione</b> → <b>+</b> → scegli <b>Wallet</b> (su alcuni iPhone si chiama <b>Transazione</b>).</li>
         <li>Seleziona le tue carte e scegli <b>Esegui immediatamente</b>. Poi tocca <b>Nuovo comando vuoto</b>.</li>
         <li>Aggiungi l'azione <b>Codifica URL</b> e come testo metti la variabile <b>Importo</b> (tocca <i>Input comando</i> e scegli Importo).</li>
         <li>Aggiungi un'altra <b>Codifica URL</b> con la variabile <b>Esercente</b> (il negozio).</li>

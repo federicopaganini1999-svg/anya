@@ -1,6 +1,6 @@
 /* Anya: tiene una copia dei file della pagina, cosi' si apre anche senza rete.
  * Prima prova la rete (per avere sempre l'ultima versione), se non c'e' usa la copia. */
-const CACHE = 'anya-v9';
+const CACHE = 'anya-v10';
 const FILE = ['./', 'index.html', 'anya.css', 'anya.js', 'anya-web.js', 'config.js', 'manifest.webmanifest',
   'icone/icona-180.png', 'icone/icona-192.png', 'icone/icona-512.png'];
 
