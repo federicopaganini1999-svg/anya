@@ -670,9 +670,19 @@
         <li>Seleziona le tue carte e scegli <b>Esegui immediatamente</b>. Poi tocca <b>Nuovo comando vuoto</b>.</li>
         <li>Aggiungi l'azione <b>Codifica URL</b> e come testo metti la variabile <b>Importo</b> (tocca <i>Input comando</i> e scegli Importo).</li>
         <li>Aggiungi un'altra <b>Codifica URL</b> con la variabile <b>Esercente</b> (il negozio).</li>
-        <li>Aggiungi l'azione <b>Apri URL</b> e componi: questo link + il primo testo codificato + <code>&amp;negozio=</code> + il secondo testo codificato.</li>
+        <li>Aggiungi l'azione <b>Apri URL</b>. Nel suo campo metti 4 pezzi di fila, senza spazi:
+          <ol type="a">
+            <li><b>incolla il link</b> qui sotto (finisce con <code>importo=</code>);</li>
+            <li>dalla <b>barra sopra la tastiera</b> scegli il primo <b>Testo codificato</b> (quello dell'Importo);</li>
+            <li>scrivi a mano <code>&amp;negozio=</code></li>
+            <li>dalla barra scegli il secondo <b>Testo codificato</b> (quello dell'Esercente).</li>
+          </ol>
+        </li>
       </ol>
       ${link ? `<div class="link-comando">${esc(link)}</div><button class="tasto secondario" data-a="copia-link">📋 Copia il link</button>` : ''}
+      <p class="tenue piccolo" style="margin-top:12px">Alla fine il campo di <b>Apri URL</b> deve apparire così:</p>
+      <div class="url-finale"><span>…/anya/?pagamento=1&amp;importo=</span><span class="pastiglia">Testo codificato</span><span>&amp;negozio=</span><span class="pastiglia">Testo codificato</span></div>
+      <p class="tenue piccolo">Le pastiglie blu sono variabili: si scelgono dalla barra sopra la tastiera, non si scrivono.</p>
       <p class="tenue piccolo">Funziona con i pagamenti Apple Pay nei negozi, non con gli acquisti online. Se un pagamento non arriva, lo aggiungi a mano.</p>
     </div>`;
   }

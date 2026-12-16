@@ -188,3 +188,8 @@ button.carta { display: flex; width: 100%; text-align: left; font: inherit; colo
 .bolla-tasto .piccolo-tasto { padding: 4px 0; }
 @keyframes entra { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #bolla.parla .fumetto { animation: none; } }
+.guida ol[type="a"] { margin: 6px 0 2px; padding-left: 18px; }
+.guida ol[type="a"] li { margin: 4px 0; }
+.url-finale { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font: 13px/1.4 ui-monospace, Menlo, monospace;
+  background: var(--sfondo); border-radius: 10px; padding: 10px; overflow-wrap: anywhere; }
+.pastiglia { background: #2F7CF6; color: #fff; border-radius: 6px; padding: 2px 7px; font: 600 13px system-ui, sans-serif; }
