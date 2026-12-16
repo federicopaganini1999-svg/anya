@@ -462,3 +462,4 @@ button.cal-scelta { width: 100%; padding: 0; background: transparent; grid-templ
 .cal-icona svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 button.cal-scelta.aperta .cal-icona { background: var(--accento); color: #fff; }
 :root[data-tema=notte] button.cal-scelta.aperta .cal-icona { color: #0F1A15; }
+.tasto.leggero.aggiungi-persona { color: var(--accento); font-weight: 700; }

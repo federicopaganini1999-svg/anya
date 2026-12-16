@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.3';
+  const VERSIONE = '0.9.4';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -55,6 +55,7 @@
   let passo = S.config && S.config.foglio ? 4 : 0;
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
   let impostaAltri = [];
+  let impostaPronte = false;
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
   let iconaNuova = '';
   const ICONE = ['🛒', '🍽️', '☕', '🍕', '🍺', '⛽', '🚗', '🚌', '🅿️', '🏠', '💡', '💧', '🔥', '📱', '🌐', '💊', '🏥', '🦷', '🐶', '🐱',
@@ -1148,15 +1149,15 @@
     try { app = N ? JSON.parse(N.elencoApp() || '{}') : {}; } catch (e) { app = {}; }
     const chiavi = Object.keys(app);
     const ascolto = PROVA || N.ascoltoAttivo();
-    if (!impostaAltri.length) impostaAltri = altri().length ? altri() : [''];
+    if (!impostaPronte) { impostaAltri = altri(); impostaPronte = true; }
     return `<div class="testata"><span class="marchio">Impostazioni</span>${statoSinc()}</div>${bannerProva()}${anya('')}
 
       <h2>Persone</h2>
       <div class="carta">
         <label for="s-nome" style="margin-top:0">Il tuo nome</label><input id="s-nome" type="text" value="${esc(c.nome)}">
-        <label for="s-altro-0">Con chi dividi le spese</label>
-        ${(impostaAltri.length ? impostaAltri : ['']).map((x, i) => `<div class="riga campo-persona"><input id="s-altro-${i}" class="cresce" type="text" data-campo="s-altro-${i}" value="${esc(x)}" placeholder="${i ? 'un\'altra persona' : 'vuoto = spese solo tue'}">
-          ${impostaAltri.length > 1 || (impostaAltri[0] || '').trim() ? `<button class="pillola rossa" data-a="s-via-persona" data-v="${i}" aria-label="Togli questa persona">✕</button>` : ''}</div>`).join('')}
+        ${impostaAltri.length ? `<label for="s-altro-0">Le altre persone</label>` : ''}
+        ${impostaAltri.map((x, i) => `<div class="riga campo-persona"><input id="s-altro-${i}" class="cresce" type="text" data-campo="s-altro-${i}" value="${esc(x)}" placeholder="Nome, es. Erica">
+          <button class="pillola rossa" data-a="s-via-persona" data-v="${i}" aria-label="Togli questa persona">✕</button></div>`).join('')}
         <button class="tasto leggero aggiungi-persona" data-a="s-altra-persona">＋ Aggiungi una persona</button>
         <button class="tasto secondario" data-a="salva-nomi">Salva</button>
         ${c.partner && !c.unito ? `<label for="s-email">Invita ${esc(elenco(altri()))} ${altri().length > 1 ? 'sui loro telefoni' : 'sul suo telefono'}</label>
@@ -1408,7 +1409,7 @@
         if (vista === 'aggiungi') manuale = { importo: '', testo: '', cat: null, chi: io(), giorno: '', calMese: '' };
         if (vista === 'aggiungi') { disegna(); const i = document.getElementById('m-importo'); if (i) i.focus(); return; }
         if (vista === 'riepilogo') meseVisto = meseDi(new Date());
-        if (vista === 'impostazioni') impostaAltri = altri().length ? altri() : [''];
+        if (vista === 'impostazioni') { impostaAltri = altri(); impostaPronte = true; }
         window.scrollTo(0, 0);
         if (vista !== 'aggiungi') sincronizza();
         break;
