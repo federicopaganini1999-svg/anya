@@ -3,7 +3,7 @@
  * Questi valori NON sono segreti: Google li lega all'indirizzo della pagina (vedi LEGGIMI, versione web).
  */
 window.ANYA_WEB = {
-  clientId: '',   // ID client OAuth di tipo "Applicazione web"   (...apps.googleusercontent.com)
-  apiKey: '',     // Chiave API, limitata al sito github.io       (serve al selettore file)
-  appId: '',      // Numero del progetto Google Cloud              (solo cifre)
+  clientId: '951534147060-g0r70stu3o4jpgee7uhj3k6r9hvn65qt.apps.googleusercontent.com',   // ID client OAuth di tipo "Applicazione web"   (...apps.googleusercontent.com)
+  apiKey: 'AIzaSyB08oMLWLcim8wUPYo5YkA0l3tk0hNBcAk',     // Chiave API, limitata al sito github.io       (serve al selettore file)
+  appId: '951534147060',      // Numero del progetto Google Cloud              (solo cifre)
 };
