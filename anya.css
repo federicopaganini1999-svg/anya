@@ -339,3 +339,16 @@ button.carta.mese-oggi { display: block; }
 button.carta.strada { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 16px; margin: 0; }
 .strada-ico { grid-row: span 2; font-size: 30px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--accento-chiaro); }
 .strada b { font-size: 17px; }
+
+/* ---------- 0.5: pillole Cancella / Conferma / Annulla */
+.pillola { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; padding: 5px 12px; margin-top: 4px;
+  font-size: 13px; font-weight: 700; line-height: 1.2; border: 1.5px solid transparent; }
+.pillola.rossa { color: var(--attenzione); background: color-mix(in srgb, var(--attenzione) 10%, var(--carta)); border-color: color-mix(in srgb, var(--attenzione) 35%, var(--carta)); }
+.pillola.rossa.piena { color: #fff; background: var(--attenzione); border-color: var(--attenzione); }
+.pillola.neutra { color: var(--accento); background: var(--accento-chiaro); border-color: color-mix(in srgb, var(--accento) 30%, var(--carta)); }
+.pillola.gialla { color: #5A4A00; background: var(--biglietto); border-color: var(--biglietto-ombra); }
+.pillole { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pillole .pillola { animation: entra .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pillole .pillola { animation: none; } }
+:root[data-tema=notte] .pillola.rossa { color: #FF8A78; }
+.riga-pillole { display: flex; justify-content: flex-end; margin-top: 10px; }

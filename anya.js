@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.5';
+  const VERSIONE = '0.5.1';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -606,6 +606,13 @@
     return '';
   }
 
+  /** Pillola "Cancella" che al primo tocco diventa "Conferma" + "Annulla". */
+  function pilloleCancella(chiave, attr, testo = 'Cancella') {
+    return conferma === chiave
+      ? `<span class="pillole"><button class="pillola rossa piena" ${attr}>Conferma</button><button class="pillola neutra" data-a="annulla-conferma">Annulla</button></span>`
+      : `<button class="pillola rossa" ${attr}>${testo}</button>`;
+  }
+
   function righeMovimenti(lista) {
     return lista.map(m => `
       <div class="movimento">
@@ -613,7 +620,7 @@
         <div class="cresce"><div class="negozio">${esc(m.negozio || m.categoria)}${m.auto ? '<span class="etichetta">da sola</span>' : ''}</div>
           <div class="tenue piccolo">${esc(m.tipo === 'pareggio' ? 'Pareggio' : m.categoria)}${partner() && m.chi ? ' · ' + esc(m.chi) : ''} · ${esc(quandoBreve(quandoDi(m)))}${S.coda.some(o => o.id === m.id) ? ' · ⏳' : ''}</div></div>
         <div style="text-align:right"><div><b>${euro(m.importo)}</b></div>
-          <button class="piccolo-tasto rosso" data-a="${m.auto ? 'sbagliato' : 'togli'}" data-id="${esc(m.id)}">${conferma === 'togli:' + m.id ? 'Sicuro?' : m.auto ? '↩️ Sbagliato' : '↩️ Togli'}</button></div>
+          ${m.auto ? `<button class="pillola gialla" data-a="sbagliato" data-id="${esc(m.id)}">Sbagliato</button>` : pilloleCancella('togli:' + m.id, `data-a="togli" data-id="${esc(m.id)}"`)}</div>
       </div>`).join('');
   }
 
@@ -859,7 +866,7 @@
     return `<div class="carta evidente">${testa}
       <div class="domanda">${p.chiedi ? 'Ok, dove la metto allora?' : 'Dove la metto?'}</div>
       <div class="scelte">${ordinate.map(c => `<button class="scelta ${c.id === pref ? 'preferita' : ''}" data-a="categoria" data-id="${esc(p.id)}" data-v="${esc(c.id)}">${c.id === pref ? '⭐ ' : ''}${c.emoji} ${esc(c.nome)}</button>`).join('')}
-        <button class="scelta via" data-a="ignora" data-id="${esc(p.id)}">✖ Non è una spesa</button></div></div>`;
+        </div><div class="riga-pillole">${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
   }
 
   function cartaSaldo(breve) {
@@ -965,7 +972,7 @@
       <div class="carta">
         ${c.categorie.map(x => `<div class="movimento"><div class="emoji">${x.emoji}</div><div class="cresce">${esc(x.nome)}
             ${c.partner ? `<div><button class="piccolo-tasto" style="padding:2px 0" data-a="cat-comune" data-v="${esc(x.id)}">${x.comune !== false ? '👥 da dividere' : '👤 solo di chi paga'}</button></div>` : ''}</div>
-          <button class="piccolo-tasto rosso" data-a="cat-togli" data-v="${esc(x.id)}">Togli</button></div>`).join('')}
+          ${pilloleCancella('cat:' + x.id, `data-a="cat-togli" data-v="${esc(x.id)}"`)}</div>`).join('')}
         <div class="riga" style="margin-top:10px"><input id="s-nuova-cat" class="cresce" type="text" placeholder="es. 🐶 Johnny  oppure  Palestra">
           <button class="tasto secondario" style="width:auto;margin:0" data-a="cat-aggiungi">Aggiungi</button></div>
         <p class="tenue piccolo">Valgono su tutti i telefoni collegati. Le spese già segnate restano col nome vecchio.</p>
@@ -1000,7 +1007,7 @@
       <h2>Ricomincia</h2>
       <div class="carta">
         <p class="tenue piccolo">Cancella Anya da questo telefono. Il foglio nel Drive resta com'è.</p>
-        <button class="tasto leggero" style="color:var(--attenzione)" data-a="ricomincia">${conferma === 'ricomincia' ? 'Sicuro? Tocca di nuovo' : 'Ricomincia da capo'}</button>
+        <div style="text-align:center;margin-top:8px">${pilloleCancella('ricomincia', 'data-a="ricomincia"', 'Ricomincia da capo')}</div>
       </div>
       <p class="tenue piccolo" style="text-align:center">Versione ${VERSIONE}${WEB ? " (iPhone)" : ""}</p>`;
   }
@@ -1132,6 +1139,7 @@
       case 'scelta-indietro': if (p) delete p.scelta; break;
       case 'segui': if (p) segui(p, v === 'si'); return;
       case 'ignora':
+        if (prima !== 'ignora:' + id) { conferma = 'ignora:' + id; break; }
         S.attesa = S.attesa.filter(x => x.id !== id); salva();
         avviso('Ok, la lascio stare.'); break;
       case 'togli': {
@@ -1202,6 +1210,7 @@
       }
       case 'cat-togli':
         if (S.config.categorie.length <= 2) { avviso('Tienine almeno due.'); return; }
+        if (prima !== 'cat:' + v) { conferma = 'cat:' + v; break; }
         S.config.categorie = S.config.categorie.filter(c => c.id !== v);
         configCambiata(); break;
       case 'cat-aggiungi': {
@@ -1223,6 +1232,7 @@
       case 'rifai-riepilogo':
         try { await scriviRiepilogo(); avviso('Riepilogo del foglio rifatto.'); } catch (err) { errore(err); }
         return;
+      case 'annulla-conferma': break;
       case 'ricomincia':
         if (prima !== 'ricomincia') { conferma = 'ricomincia'; break; }
         S = nuovo(); salva(); vista = 'oggi'; passo = 0; modo = 'nuovo'; break;
