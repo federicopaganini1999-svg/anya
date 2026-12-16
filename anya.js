@@ -663,6 +663,21 @@
   // ---------- comando iPhone (versione web)
   function guidaComando() {
     const link = N && N.linkComando ? N.linkComando() : '';
+    const pronto = (window.ANYA_WEB && window.ANYA_WEB.comandoIcloud) || '';
+    const manuale = guidaManuale(link);
+    if (!pronto) return manuale;
+    return `<div class="carta guida">
+      <p><b>Due passaggi, una volta sola:</b></p>
+      <ol>
+        <li>Tocca qui e scegli <b>Aggiungi comando</b>:<br><button class="tasto" data-a="apri-link" data-v="${esc(pronto)}" style="margin-top:8px">⬇️ Scarica il comando Anya</button></li>
+        <li>Apri <b>Comandi</b> → scheda <b>Automazione</b> → <b>+</b> → <b>Wallet</b> (o <b>Transazione</b>). Seleziona le tue carte, scegli <b>Esegui immediatamente</b>, poi <b>Nuovo comando vuoto</b> → azione <b>Esegui comando</b> → scegli <b>Anya</b>. Fatto.</li>
+      </ol>
+      <p class="tenue piccolo">Funziona con i pagamenti Apple Pay nei negozi, non con gli acquisti online. Se un pagamento non arriva, lo aggiungi a mano.</p>
+      <details class="avanzato"><summary class="tenue piccolo">Preferisci costruirlo a mano?</summary>${manuale}</details>
+    </div>`;
+  }
+
+  function guidaManuale(link) {
     return `<div class="carta guida">
       <p><b>Nell'app Comandi dell'iPhone:</b></p>
       <ol>
@@ -1108,6 +1123,7 @@
       }
       case 'soglia': S.soglia = Number(v); salva(); break;
       case 'app-cambia': if (N) N.impostaApp(id, v); break;
+      case 'apri-link': if (N && /^https:\/\/(www\.)?icloud\.com\//.test(v)) N.apriLink(v); return;
       case 'apri-foglio': if (N && S.config.foglio.url) N.apriLink(S.config.foglio.url); return;
       case 'rifai-riepilogo':
         try { await scriviRiepilogo(); avviso('Riepilogo del foglio rifatto.'); } catch (err) { errore(err); }
