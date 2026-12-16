@@ -20,7 +20,6 @@
   const PROVA = !N;
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
-  const $avviso = document.getElementById('avviso');
 
   const CATEGORIE_BASE = [
     ['spesa', '🛒', 'Spesa'], ['bar', '🍽️', 'Ristoranti e bar'], ['benzina', '⛽', 'Benzina'],
@@ -89,13 +88,26 @@
   }
   const quandoDi = m => new Date(String(m.data).replace(' ', 'T')).getTime() || Date.now();
 
+  // ---- la vignetta di Anya: dice come stanno le cose e, per qualche secondo, l'ultima novita'
+  let messaggio = null;            // { testo, azione, fn }
+  let baseBolla = '';              // cosa dice Anya quando non ha novita' (dipende dalla schermata)
   let timerAvviso = null;
   function avviso(testo, azione, fn) {
     clearTimeout(timerAvviso);
-    $avviso.innerHTML = `<span>${esc(testo)}</span>` + (azione ? `<button type="button">${esc(azione)}</button>` : '');
-    $avviso.hidden = false;
-    if (azione) $avviso.querySelector('button').onclick = () => { $avviso.hidden = true; fn(); };
-    timerAvviso = setTimeout(() => { $avviso.hidden = true; }, azione ? 8000 : 4500);
+    messaggio = { testo, azione, fn };
+    aggiornaBolla();
+    timerAvviso = setTimeout(() => { messaggio = null; aggiornaBolla(); }, azione ? 10000 : 6000);
+  }
+  function bolla() {
+    const t = messaggio ? esc(messaggio.testo) : baseBolla;
+    if (!t) return '<div id="bolla"></div>';
+    const tasto = messaggio && messaggio.azione ? `<div class="bolla-tasto"><button class="piccolo-tasto" data-a="bolla-azione">↩️ ${esc(messaggio.azione)}</button></div>` : '';
+    return `<div id="bolla" class="anya${messaggio ? ' parla' : ''}"><div class="avatar">A</div><div class="fumetto">${t}${tasto}</div></div>`;
+  }
+  /** aggiorna solo la vignetta, senza ridisegnare la pagina (non disturba chi sta scrivendo) */
+  function aggiornaBolla() {
+    const el = document.getElementById('bolla');
+    if (el) el.outerHTML = bolla();
   }
   function errore(e) {
     const m = (e && e.message) || String(e);
@@ -548,7 +560,7 @@
     $app.innerHTML = corpo + (vista === 'aggiungi' ? '' : barra());
   }
 
-  const anya = testo => `<div class="anya"><div class="avatar">A</div><div class="fumetto">${testo}</div></div>`;
+  const anya = testo => { baseBolla = testo || ''; return bolla(); };
   const bannerProva = () => PROVA ? '<div class="prova-banner">Modalità prova nel browser: niente Google e niente notifiche vere.</div>' : '';
 
   function barra() {
@@ -662,7 +674,6 @@
       </ol>
       ${link ? `<div class="link-comando">${esc(link)}</div><button class="tasto secondario" data-a="copia-link">📋 Copia il link</button>` : ''}
       <p class="tenue piccolo">Funziona con i pagamenti Apple Pay nei negozi, non con gli acquisti online. Se un pagamento non arriva, lo aggiungi a mano.</p>
-      <button class="tasto leggero" data-a="simula">Prova con un pagamento finto</button>
     </div>`;
   }
 
@@ -675,19 +686,13 @@
     const ascolto = PROVA || N.ascoltoAttivo();
 
     let h = `<div class="testata"><span class="marchio">Anya</span>${statoSinc()}</div>${bannerProva()}`;
-    h += anya(n
-      ? `${esc(io() || 'Ciao')}, ${n === 1 ? 'c\'è un pagamento' : `ci sono ${n} pagamenti`} da sistemare.`
-      : `Tutto in ordine${io() ? ', ' + esc(io()) : ''}. Al prossimo pagamento ti chiedo io dove metterlo.`);
+    h += anya(fraseOggi(n, tot, oggi));
 
     if (!ascolto) {
       h += `<div class="carta"><div class="riga"><span class="pallino"></span><div class="cresce"><b>Non vedo le notifiche</b><div class="tenue piccolo">Senza questo permesso non mi accorgo dei pagamenti.</div></div>
         <button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button></div></div>`;
     }
     h += S.attesa.map(cartaPagamento).join('');
-    if (!n) {
-      h += `<div class="carta vuoto"><div class="grande">☕</div><p>Nessun pagamento in sospeso.</p>
-        <button class="tasto secondario" data-a="simula">Prova con un pagamento finto</button></div>`;
-    }
 
     h += `<button class="carta totale cliccabile" data-a="vai" data-v="riepilogo"><div><div class="tenue">Speso a ${MESI[oggi.getMonth()]}</div><div class="cifra">${euro(tot)}</div></div>
       <span class="tenue">Riepilogo ›</span></button>`;
@@ -696,6 +701,22 @@
 
     if (S.movimenti.length) h += `<h2>Ultimi movimenti</h2><div class="carta">${righeMovimenti(S.movimenti.slice(0, 10))}</div>`;
     return h;
+  }
+
+  /** Cosa dice Anya nella schermata Oggi: lo stato vero, non una frase fissa. */
+  function fraseOggi(n, tot, oggi) {
+    const chi = io() ? ', ' + esc(io()) : '';
+    if (n) return `Ciao${chi}! ${n === 1 ? 'C\'è un pagamento' : `Ci sono ${n} pagamenti`} da sistemare: ${n === 1 ? 'dimmi dove lo metto' : 'dimmi dove li metto'}.`;
+    let f = `Tutto in ordine${chi}. A ${MESI[oggi.getMonth()]} siamo a <b>${euro(tot)}</b>`;
+    const ultimo = spese(S.movimenti)[0];
+    if (ultimo) f += `; l'ultima spesa: ${euro(ultimo.importo)}${ultimo.negozio ? ' da ' + esc(ultimo.negozio) : ''} in ${esc(ultimo.categoria)}, ${esc(quandoBreve(quandoDi(ultimo)))}`;
+    f += '.';
+    if (partner()) {
+      const sa = saldo();
+      f += !sa ? ` Con ${esc(partner())} siete pari.` : sa > 0 ? ` ${esc(partner())} ti deve <b>${euro(sa)}</b>.` : ` Devi <b>${euro(-sa)}</b> a ${esc(partner())}.`;
+    }
+    if (!S.movimenti.length) f = `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`;
+    return f;
   }
 
   function cartaPagamento(p) {
@@ -752,7 +773,7 @@
     const max = righe.length ? righe[0][1] : 1;
     const diff = totPrima ? Math.round((tot - totPrima) / totPrima * 100) : null;
 
-    let h = `<div class="testata"><span class="marchio">Riepilogo</span>${statoSinc()}</div>${bannerProva()}
+    let h = `<div class="testata"><span class="marchio">Riepilogo</span>${statoSinc()}</div>${bannerProva()}${anya('')}
       <div class="mesi"><button class="piccolo-tasto" data-a="mese" data-v="-1" aria-label="Mese prima">‹</button>
         <b>${nomeMese(m)}</b>
         <button class="piccolo-tasto" data-a="mese" data-v="1" ${m >= questo ? 'disabled' : ''} aria-label="Mese dopo">›</button></div>
@@ -801,7 +822,7 @@
     try { app = N ? JSON.parse(N.elencoApp() || '{}') : {}; } catch (e) { app = {}; }
     const chiavi = Object.keys(app);
     const ascolto = PROVA || N.ascoltoAttivo();
-    return `<div class="testata"><span class="marchio">Impostazioni</span>${statoSinc()}</div>${bannerProva()}
+    return `<div class="testata"><span class="marchio">Impostazioni</span>${statoSinc()}</div>${bannerProva()}${anya('')}
 
       <h2>Persone</h2>
       <div class="carta">
@@ -839,7 +860,6 @@
         ${chiavi.length ? '<p class="tenue piccolo">App che hai già deciso:</p>' + chiavi.map(k => `<div class="movimento"><div class="cresce">${esc(app[k].nome)}</div>
           <button class="piccolo-tasto ${app[k].stato === 'si' ? '' : 'rosso'}" data-a="app-cambia" data-id="${esc(k)}" data-v="${app[k].stato === 'si' ? 'no' : 'si'}">${app[k].stato === 'si' ? '✓ seguita' : '✖ ignorata'}</button></div>`).join('') : ''}
         <p class="tenue piccolo">Google Wallet lo seguo sempre. Per le altre app (banca, PayPal…) ti chiedo la prima volta.</p>
-        <button class="tasto secondario" data-a="simula">Prova con un pagamento finto</button>
       </div>`}
 
       <h2>Foglio Google</h2>
@@ -945,6 +965,12 @@
       case 'crea-foglio': await azioneCreaFoglio(); break;
       case 'scegli-foglio': await azioneScegliFoglio(); break;
       case 'accedi': if (WEB) N.accedi('sinc'); return;
+      case 'bolla-azione': {
+        const m = messaggio;
+        clearTimeout(timerAvviso); messaggio = null; aggiornaBolla();
+        if (m && m.fn) m.fn();
+        return;
+      }
       case 'copia-link':
         try { await navigator.clipboard.writeText(N.linkComando()); avviso('Link copiato.'); } catch (err) { avviso('Tieni premuto sul link per copiarlo.'); }
         return;
