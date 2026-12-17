@@ -511,3 +511,8 @@ button.filtro-data b { font-weight: 700; color: var(--testo); }
 .carta.filtro-cat { margin: 0 0 8px; padding: 12px 10px; }
 .icona-cat.vuota:not(.accesa) span { opacity: .45; }
 label.filtro { margin-bottom: 0; }
+
+/* ---------- 0.9.12: segnalazione errori */
+.errore-carta { box-shadow: 0 0 0 2px color-mix(in srgb, var(--attenzione) 45%, var(--carta)); }
+.errore-testo { white-space: pre-wrap; word-break: break-word; font-size: 11px; max-height: 180px; overflow: auto; background: var(--sfondo); padding: 8px; border-radius: 10px; }
+.errore-carta .pillole { margin-top: 8px; }

@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.11';
+  const VERSIONE = '0.9.12';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -55,6 +55,7 @@
   let passo = S.config && S.config.foglio ? 4 : 0;
   let modo = 'nuovo';                 // nuovo | unisciti (configurazione)
   let impostaAltri = [];
+  let erroreRecente = '';             // l'ultimo errore annotato dall'app Android (se si e' chiusa)
   let appenaSegnata = null;            // la spesa appena salvata: la evidenzio un attimo nella lista
   let filtro = { q: '', cats: [], chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
@@ -827,6 +828,10 @@
 
     let h = `<div class="testata"><span class="marchio">Anya</span>${statoSinc()}</div>${bannerProva()}`;
     h += anya(fraseOggi(n, tot, oggi));
+    if (erroreRecente) h += `<div class="carta errore-carta"><div class="riga"><span>⚠️</span><div class="cresce"><b>${erroreRecente.startsWith('PAGINA') ? 'Anya si è riavviata da sola' : 'Anya si è chiusa di colpo'}</b>
+        <div class="tenue piccolo">Mi sono annotata il motivo: mandalo a chi ti ha dato l'app, serve a correggerlo.</div></div></div>
+        <details><summary class="tenue piccolo">Vedi il dettaglio</summary><pre class="errore-testo">${esc(erroreRecente)}</pre></details>
+        <span class="pillole"><button class="pillola verde" data-a="errore-copia">Copia</button><button class="pillola neutra" data-a="errore-ok">Ho capito</button></span></div>`;
 
     if (!ascolto && pagamentiAccesi()) {
       h += `<div class="carta"><div class="riga"><span class="pallino"></span><div class="cresce"><b>Non vedo le notifiche</b><div class="tenue piccolo">Senza questo permesso non mi accorgo dei pagamenti.</div></div>
@@ -1265,6 +1270,8 @@
           <div class="tenue piccolo">${!pagamentiAccesi() ? 'Spento: le spese le segni tu con ＋.' : ascolto ? 'Acceso: quando paghi col telefono ti chiedo dove metterlo.' : 'Acceso, ma Android non mi dà ancora il permesso.'}</div></div>
           ${interruttore(pagamentiAccesi() && ascolto, 'Leggi le notifiche dei pagamenti')}</div>
         ${pagamentiAccesi() && !ascolto ? '<button class="tasto secondario" data-a="permesso-ascolto">Dai il permesso</button>' : ''}
+        ${pagamentiAccesi() && ascolto && N && N.ascoltoCollegato ? (() => { const t = N.ascoltoCollegato();
+          return `<p class="tenue piccolo">${t ? 'Android mi ha collegato alle notifiche: ' + quandoBreve(t) + '.' : 'Android non mi ha ancora collegato alle notifiche da quando hai aggiornato l\'app: riaprila, o spegni e riaccendi l\'interruttore.'}</p>`; })() : ''}
         ${chiavi.length ? '<p class="tenue piccolo">App che hai già deciso:</p>' + chiavi.map(k => `<div class="movimento"><div class="cresce">${esc(app[k].nome)}</div>
           <button class="piccolo-tasto ${app[k].stato === 'si' ? '' : 'rosso'}" data-a="app-cambia" data-id="${esc(k)}" data-v="${app[k].stato === 'si' ? 'no' : 'si'}">${app[k].stato === 'si' ? '✓ seguita' : '✖ ignorata'}</button></div>`).join('') : ''}
         <p class="tenue piccolo">Google Wallet lo seguo sempre. Per le altre app (banca, PayPal…) ti chiedo la prima volta.</p>
@@ -1463,6 +1470,11 @@
         if (!pers.includes(nome)) { S.config.persone = pers.concat(nome); S.coda.push({ op: 'config' }); }
         passo = 4; salva(); break;
       }
+      case 'errore-copia':
+        try { navigator.clipboard.writeText('Anya ' + VERSIONE + '\n' + erroreRecente); avviso('Copiato: ora incollalo in un messaggio.'); }
+        catch (e) { avviso('Tieni premuto sul dettaglio per copiarlo.'); }
+        return;
+      case 'errore-ok': erroreRecente = ''; break;
       case 'pag-interruttore': {
         if (!N || !N.accendiPagamenti) return;
         const ora = WEB ? pagamentiAccesi() : pagamentiAccesi() && (PROVA || N.ascoltoAttivo());
@@ -1657,6 +1669,7 @@
     if (S.config && S.config.pronto) sincronizza();
   };
 
+  try { erroreRecente = (N && N.ultimoErrore && N.ultimoErrore()) || ''; } catch (e) { erroreRecente = ''; }
   disegna();
   if (PROVA) automatici();
 
