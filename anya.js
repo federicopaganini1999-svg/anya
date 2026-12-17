@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.13';
+  const VERSIONE = '0.9.14';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -766,15 +766,21 @@
   function cartaApplePay() {
     const acceso = pagamentiAccesi();
     const ok = N && N.comandoCollegato ? N.comandoCollegato() : 0;
+    const fatto = !ok && N && N.comandoFatto ? N.comandoFatto() : 0;
     const testa = `<div class="riga riga-interruttore"><div class="cresce"><b>Pagamenti Apple Pay automatici</b>
-      <div class="tenue piccolo">${!acceso ? 'Spenti: le spese le segni tu con ＋.' : ok ? 'Accesi e collegati.' : 'Accesi: manca solo il collegamento qui sotto.'}</div></div>${interruttore(acceso, 'Pagamenti Apple Pay automatici')}</div>`;
+      <div class="tenue piccolo">${!acceso ? 'Spenti: le spese le segni tu con ＋.' : ok ? 'Accesi e collegati.' : fatto ? 'Accesi: aspetto il primo pagamento per confermare.' : 'Accesi: manca solo il collegamento qui sotto.'}</div></div>${interruttore(acceso, 'Pagamenti Apple Pay automatici')}</div>`;
     if (!acceso) return `<h2>Pagamenti</h2><div class="carta">${testa}</div>`;
     if (ok) {
       const d = new Date(ok);
       return `<h2>Pagamenti</h2><div class="carta">${testa}<div class="riga" style="margin-top:10px"><span>✅</span><div class="cresce"><b>Apple Pay collegato</b><div class="tenue piccolo">Ultimo pagamento arrivato da solo il ${d.getDate()} ${MESI[d.getMonth()]}. Non devi fare altro.</div></div></div>
         <details class="avanzato"><summary class="tenue piccolo">Ho cambiato iPhone o non arrivano più</summary>${guidaComando()}</details></div>`;
     }
-    return `<h2>Pagamenti</h2><div class="carta">${testa}${guidaComando()}</div>`;
+    if (fatto) return `<h2>Pagamenti</h2><div class="carta">${testa}<div class="riga" style="margin-top:10px"><span>⏳</span><div class="cresce"><b>Comando installato</b>
+        <div class="tenue piccolo">Al tuo prossimo pagamento con Apple Pay mi arriva da solo e qui compare ✅. Non devi rifare niente.</div></div></div>
+        <details class="avanzato"><summary class="tenue piccolo">Non arriva? Rivedi i passaggi</summary>${guidaComando()}
+          <button class="tasto leggero" data-a="comando-fatto" data-v="no">Non l'ho ancora fatto</button></details></div>`;
+    return `<h2>Pagamenti</h2><div class="carta">${testa}${guidaComando()}
+      <button class="tasto" data-a="comando-fatto" data-v="si">✓ Ho fatto i due passaggi</button></div>`;
   }
 
   function guidaComando() {
@@ -900,7 +906,7 @@
     }
     if (!S.movimenti.length) {
       // "ti chiedo io" solo se i pagamenti arrivano davvero da soli (notifiche su Android, comando Apple Pay su iPhone)
-      const automatici = pagamentiAccesi() && (WEB ? !!(N.comandoCollegato && N.comandoCollegato()) : !PROVA && N.ascoltoAttivo());
+      const automatici = pagamentiAccesi() && (WEB ? !!((N.comandoCollegato && N.comandoCollegato()) || (N.comandoFatto && N.comandoFatto())) : !PROVA && N.ascoltoAttivo());
       f = automatici ? `Tutto pronto${chi}! Al prossimo pagamento col telefono ti chiedo io dove metterlo.`
         : `Tutto pronto${chi}! Quando spendi qualcosa tocca <b>＋ Segna una spesa</b>: ci vogliono pochi secondi.`;
     }
@@ -1470,6 +1476,10 @@
         if (!pers.includes(nome)) { S.config.persone = pers.concat(nome); S.coda.push({ op: 'config' }); }
         passo = 4; salva(); break;
       }
+      case 'comando-fatto':
+        if (N && N.segnaComandoFatto) N.segnaComandoFatto(v === 'si');
+        if (v === 'si') avviso('Perfetto! Al prossimo pagamento con Apple Pay te lo chiedo io.');
+        break;
       case 'errore-copia':
         try { navigator.clipboard.writeText('Anya ' + VERSIONE + '\n' + erroreRecente); avviso('Copiato: ora incollalo in un messaggio.'); }
         catch (e) { avviso('Tieni premuto sul dettaglio per copiarlo.'); }

@@ -168,6 +168,8 @@
 
     pagamentiAccesi: () => localStorage.getItem('anyaPagSpenti') !== '1',
     accendiPagamenti(si) { if (si) localStorage.removeItem('anyaPagSpenti'); else localStorage.setItem('anyaPagSpenti', '1'); },
+    comandoFatto: () => Number(leggi('anyaComandoFatto', '0')) || 0,
+    segnaComandoFatto(si) { if (si) scrivi('anyaComandoFatto', Date.now()); else localStorage.removeItem('anyaComandoFatto'); },
     comandoCollegato: () => Number(leggi('anyaComandoOk', '0')) || 0,
     linkComando: () => qui + '?pagamento=1&importo=',
     apriLink(url) { if (/^https:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
