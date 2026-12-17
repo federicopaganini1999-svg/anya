@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.12';
+  const VERSIONE = '0.9.13';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
