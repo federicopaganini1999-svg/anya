@@ -42,7 +42,7 @@
       // il comando a volte parte due volte: lo stesso pagamento entro 5 minuti si conta una volta
       const doppio = coda.some(p => p.importo === imp && p.negozio === neg && Date.now() - p.quando < 5 * 60e3);
       if (!doppio) {
-        coda.push({ id: Math.random().toString(36).slice(2, 10), quando: Date.now(), app: 'apple-pay', nomeApp: 'Apple Pay' + (q.get('carta') ? ' · ' + q.get('carta') : ''), importo: imp, negozio: neg, fidata: true });
+        coda.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), quando: Date.now(), app: 'apple-pay', nomeApp: 'Apple Pay' + (q.get('carta') ? ' · ' + q.get('carta') : ''), importo: imp, negozio: neg, fidata: true });
         scrivi('anyaCodaWeb', coda);
       }
     } else {
@@ -145,6 +145,12 @@
         .catch(e => risposta('__anyaRisposta', id, 0, String(e)));
     },
 
+    leggiCoda: () => JSON.stringify(leggi('anyaCodaWeb', '[]')),
+    confermaCoda(idsJson) {
+      let via = [];
+      try { via = JSON.parse(idsJson) || []; } catch (e) { return; }
+      scrivi('anyaCodaWeb', leggi('anyaCodaWeb', '[]').filter(p => !via.includes(p.id)));
+    },
     svuotaCoda() {
       const c = leggi('anyaCodaWeb', '[]');
       scrivi('anyaCodaWeb', []);
@@ -173,8 +179,6 @@
     comandoCollegato: () => Number(leggi('anyaComandoOk', '0')) || 0,
     linkComando: () => qui + '?pagamento=1&importo=',
     apriLink(url) { if (/^https:\/\//.test(url)) window.open(url, '_blank', 'noopener'); },
-    salvaSegreto(n, v) { if (v) localStorage.setItem('anyaSeg_' + n, v); else localStorage.removeItem('anyaSeg_' + n); },
-    leggiSegreto: n => localStorage.getItem('anyaSeg_' + n) || '',
   };
 
   // torna "in primo piano": rileggi (pagamenti arrivati, spese del partner)

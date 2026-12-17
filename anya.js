@@ -1,5 +1,5 @@
 /* =====================================================================
- * ANYA - spese di casa senza fatica (versione 0.4)
+ * ANYA - spese di casa senza fatica (versione 0.10)
  *
  * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
  * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.9.14';
+  const VERSIONE = '0.10';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -39,15 +39,34 @@
       ultimaSinc: 0, erroreSinc: '',
     };
   }
+  let datiRovinati = false;        // i dati sul telefono non si leggevano: ne ho tenuto una copia da parte
+  let memoriaPiena = false;        // l'ultimo salvataggio sul telefono non e' riuscito
   function carica() {
+    let grezzo = null;
+    try { grezzo = localStorage.getItem('anya'); } catch (e) { return nuovo(); }
     try {
-      const s = JSON.parse(localStorage.getItem('anya') || 'null');
+      const s = JSON.parse(grezzo || 'null');
       if (!s || !s.versione) return nuovo();
       return Object.assign(nuovo(), s, { versione: 2 });
-    } catch (e) { return nuovo(); }
+    } catch (e) {
+      // non butto via niente: copia di riserva, poi riparto (nel foglio Google ci sono tutte le spese gia' inviate)
+      datiRovinati = true;
+      try { localStorage.setItem('anya-riserva', grezzo); localStorage.setItem('anya-riserva-quando', String(Date.now())); } catch (e2) { /* niente spazio */ }
+      return nuovo();
+    }
   }
+  /** Salva sul telefono. Ritorna false (e lo fa vedere) se non ci riesce. */
   function salva() {
-    try { localStorage.setItem('anya', JSON.stringify(S)); } catch (e) { /* pieno o non disponibile */ }
+    // il testo intero delle notifiche serviva solo a riconoscere il pagamento: non lo tengo
+    for (const m of S.movimenti) if (m.origine) { delete m.origine.titolo; delete m.origine.testo; }
+    try {
+      localStorage.setItem('anya', JSON.stringify(S));
+      if (memoriaPiena) { memoriaPiena = false; setTimeout(() => disegna(), 0); }
+      return true;
+    } catch (e) {
+      if (!memoriaPiena) { memoriaPiena = true; setTimeout(() => disegna(), 0); }
+      return false;
+    }
   }
 
   let S = carica();
@@ -78,7 +97,8 @@
   const due = n => String(n).padStart(2, '0');
   const meseDi = d => `${d.getFullYear()}-${due(d.getMonth() + 1)}`;
   const dataTesto = d => `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())} ${due(d.getHours())}:${due(d.getMinutes())}`;
-  const uid = () => Math.random().toString(36).slice(2, 10);
+  // ID lunghi e quasi impossibili da ripetere (anche tra due telefoni): ora + caso
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const tondo = x => Math.round(Number(x) * 100) / 100;
   const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
   const nomeMese = m => { const [a, n] = m.split('-').map(Number); return `${MESI[n - 1]} ${a}`; };
@@ -290,10 +310,12 @@
   async function cancellaRiga(id) {
     const F = S.config.foglio;
     const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Movimenti!A:A')}`);
-    const i = (v.values || []).findIndex(r => String(r[0]) === id);
-    if (i < 1) return;                 // non c'e' piu' (gia' tolta, anche dall'altro telefono): va bene cosi'
+    // tutte le righe con questo ID (anche eventuali doppioni), dal basso verso l'alto cosi' gli indici restano giusti,
+    // tutte nella stessa richiesta
+    const righe = (v.values || []).map((x, i) => (i >= 1 && String(x[0]) === String(id) ? i : -1)).filter(i => i >= 1).sort((a, b) => b - a);
+    if (!righe.length) return;         // non c'e' piu' (gia' tolta, anche dall'altro telefono): va bene cosi'
     await google('POST', `${SHEETS}/${F.id}:batchUpdate`,
-      { requests: [{ deleteDimension: { range: { sheetId: F.movId, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } }] });
+      { requests: righe.map(i => ({ deleteDimension: { range: { sheetId: F.movId, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } })) });
   }
 
   /** Righe finite una colonna a destra (colonna A vuota, ID in B): le rimette a posto nel foglio. */
@@ -321,14 +343,24 @@
     disegna();
     const F = S.config.foglio;
     try {
-      // 1) invia quello che e' stato fatto sul telefono
+      // 1) invia quello che e' stato fatto sul telefono.
+      // Prima guardo quali ID sono gia' nel foglio: se un invio precedente e' arrivato ma la risposta si e' persa,
+      // non lo rimando (niente spese doppie)
+      let giaNelFoglio = null;
+      if (S.coda.some(o => o.op === 'aggiungi')) {
+        const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Movimenti!A:A')}`);
+        giaNelFoglio = new Set((v.values || []).map(x => String(x[0])));
+      }
       while (S.coda.length) {
         const op = S.coda[0];
-        if (op.op === 'aggiungi') {
+        if (op.op === 'aggiungi' && giaNelFoglio && giaNelFoglio.has(String(op.id))) {
+          // gia' arrivata: niente da fare
+        } else if (op.op === 'aggiungi') {
           // appendCells scrive sempre dalla colonna A (l'"append" dei valori a volte sbagliava colonna)
           const cella = v => (typeof v === 'number' ? { userEnteredValue: { numberValue: v } } : { userEnteredValue: { stringValue: String(v == null ? '' : v) } });
           await google('POST', `${SHEETS}/${F.id}:batchUpdate`,
             { requests: [{ appendCells: { sheetId: F.movId, rows: [{ values: op.riga.map(cella) }], fields: 'userEnteredValue' } }] });
+          if (giaNelFoglio) giaNelFoglio.add(String(op.id));
         } else if (op.op === 'togli') {
           await cancellaRiga(op.id);
         } else if (op.op === 'config') {
@@ -347,7 +379,10 @@
       // quello che e' stato fatto sul telefono MENTRE leggevo il foglio (ancora in coda) non va perso
       const daAggiungere = new Set(S.coda.filter(o => o.op === 'aggiungi').map(o => o.id));
       const daTogliere = new Set(S.coda.filter(o => o.op === 'togli').map(o => o.id));
-      const dalFoglio = ((mov && mov.values) || []).filter(x => x[0]).map(x => {
+      const visti = new Set();
+      const dalFoglio = ((mov && mov.values) || []).filter(x => x[0])
+        .filter(x => { const k = String(x[0]); if (visti.has(k)) return false; visti.add(k); return true; })   // un doppione conta una volta
+        .map(x => {
         const m = daRiga(x);
         const v = vecchi[m.id];
         if (v) { m.auto = v.auto; m.origine = v.origine; }   // cosa sa solo questo telefono
@@ -377,12 +412,30 @@
     if (S.coda.length && !S.erroreSinc) setTimeout(() => sincronizza(true), 300);
   }
 
+  /** Un'icona valida e' un solo pittogramma corto; altrimenti 🏷️ (il foglio condiviso non e' fidato). */
+  function iconaSicura(e) {
+    const t = String(e == null ? '' : e).trim();
+    return t && t.length <= 8 && !/[<>"'&=\/\\`]/.test(t) && /\p{Extended_Pictographic}/u.test(t) ? t : '🏷️';
+  }
+  const testoSicuro = (t, max) => String(t == null ? '' : t).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+  /** Pulisce la configurazione letta dal foglio: tiene solo valori del tipo e della lunghezza giusti. */
+  function configPulita(c) {
+    const cats = Array.isArray(c.categorie) ? c.categorie.filter(x => x && typeof x === 'object').map(x => ({
+      id: testoSicuro(x.id, 40).replace(/[^\w-]/g, '') || 'c' + uid(),
+      nome: testoSicuro(x.nome, 40),
+      emoji: iconaSicura(x.emoji),
+      comune: x.comune !== false,
+    })).filter(x => x.nome).slice(0, 60) : [];
+    const persone = Array.isArray(c.persone) ? c.persone.map(p => testoSicuro(p, 40).replace(/,/g, ' ')).filter(Boolean).slice(0, 20) : null;
+    return { categorie: cats, persone };
+  }
+
   function applicaConfig(testo) {
     if (!testo) return;
     if (S.coda.some(o => o.op === 'config')) return;   // ho modifiche mie non ancora inviate: valgono quelle
     try {
-      const c = JSON.parse(testo);
-      if (Array.isArray(c.categorie) && c.categorie.length) S.config.categorie = c.categorie;
+      const c = configPulita(JSON.parse(testo));
+      if (c.categorie.length) S.config.categorie = c.categorie;
       if (Array.isArray(c.persone)) {
         const altri = c.persone.filter(p => p && p !== S.config.nome);
         if (c.persone.includes(S.config.nome)) S.config.partner = altri.join(', ');
@@ -459,11 +512,16 @@
   // ------------------------------------------------------------------ pagamenti e movimenti
   function aggiornaCoda() {
     if (!N || !S.config || !S.config.pronto) return;
+    // in due tempi: leggo, salvo sul telefono e SOLO se il salvataggio riesce dico di cancellarli dalla coda.
+    // Se l'app si chiude nel mezzo, alla prossima apertura li ritrovo (e non li conto due volte: stesso id).
+    const dueTempi = typeof N.leggiCoda === 'function' && typeof N.confermaCoda === 'function';
     let nuovi = [];
-    try { nuovi = JSON.parse(N.svuotaCoda() || '[]'); } catch (e) { nuovi = []; }
-    if (!nuovi.length) return;
-    for (const p of nuovi) if (!S.attesa.some(a => a.id === p.id)) S.attesa.push(p);
-    salva();
+    try { nuovi = JSON.parse((dueTempi ? N.leggiCoda() : N.svuotaCoda()) || '[]'); } catch (e) { return; }
+    if (!Array.isArray(nuovi) || !nuovi.length) return;
+    const noti = new Set(S.attesa.map(a => a.id).concat(S.movimenti.map(m => m.origine && m.origine.id).filter(Boolean)));
+    for (const p of nuovi) if (p && p.id && !noti.has(p.id)) S.attesa.push(p);
+    if (!salva()) return;                       // non al sicuro: restano nella coda del telefono, riprovo dopo
+    if (dueTempi) N.confermaCoda(JSON.stringify(nuovi.map(p => p.id)));
     automatici();
   }
 
@@ -492,7 +550,7 @@
     S.movimenti.unshift(m);
     if (!auto) impara(p, catId, chi);
     inCoda({ op: 'aggiungi', id: m.id, riga: riga(m) });
-    const dove = `${c.emoji} ${c.nome}` + (partner() ? ` (${m.chi})` : '');
+    const dove = `${c.emoji} ${c.nome}` + (partner() ? ` (${m.chi})` : '');   // finisce nella vignetta, che fa gia' esc()
     if (auto) avviso(`${euro(m.importo)} da ${m.negozio}: in ${dove}, come al solito.`, 'Sbagliato', () => togli(m, true));
     else {
       const giorno = String(m.data).slice(0, 10) === giornoTesto(new Date()) ? '' : `, ${quandoBreve(quandoDi(m))}`;
@@ -666,7 +724,7 @@
   function righeMovimenti(lista) {
     return lista.map(m => `
       <div class="movimento${m.id === appenaSegnata ? ' appena' : ''}">
-        <div class="emoji">${m.emoji || '•'}</div>
+        <div class="emoji">${esc(m.emoji || '•')}</div>
         <div class="cresce"><div class="negozio">${esc(m.negozio || m.categoria)}${m.auto ? '<span class="etichetta">da sola</span>' : ''}</div>
           <div class="tenue piccolo">${esc(m.tipo === 'pareggio' ? 'Pareggio' : m.categoria)}${partner() && m.chi ? ' · ' + esc(m.chi) : ''} · ${esc(quandoBreve(quandoDi(m)))}${S.coda.some(o => o.id === m.id) ? ' · ⏳' : ''}</div></div>
         <div style="text-align:right"><div><b>${euro(m.importo)}</b></div>
@@ -679,6 +737,8 @@
     const passi = modo === 'unisciti' ? [0, 1, 4] : [0, 1, 2, 3, 4];
     const barraPassi = `<div class="passi">${passi.map(i => `<span class="${i <= passo ? 'fatto' : ''}"></span>`).join('')}</div>`;
     let h = `<div class="testata"><span class="marchio">Anya</span></div>${bannerProva()}${barraPassi}`;
+    if (datiRovinati) h += `<div class="carta errore-carta"><div class="riga"><span>🛟</span><div class="cresce"><b>Ho dovuto ripartire</b>
+      <div class="tenue piccolo">I dati salvati su questo telefono non si leggevano più (ne ho tenuta una copia da parte). Le spese già inviate sono tutte nel tuo foglio Google: scegli <b>"Ho già un foglio"</b> e selezionalo per ritrovarle.</div></div></div></div>`;
 
     if (passo === 0) {
       h += anya('Ciao! Sono <b>Anya</b>. Tengo io i conti delle spese: quando paghi col telefono ti chiedo solo <b>dove metterla</b>, con un tocco.');
@@ -727,7 +787,7 @@
       h += anya('Dove vanno di solito i soldi? Tocca le categorie che ti servono. Potrai cambiarle quando vuoi.');
       h += `<div class="scelte">${tutte.map(c => {
         const on = bozza.categorie.some(x => x.id === c.id);
-        return `<button class="scelta ${on ? 'attiva' : ''}" data-a="cat-bozza" data-id="${esc(c.id)}">${c.emoji} ${esc(c.nome)}</button>`;
+        return `<button class="scelta ${on ? 'attiva' : ''}" data-a="cat-bozza" data-id="${esc(c.id)}">${esc(c.emoji)} ${esc(c.nome)}</button>`;
       }).join('')}</div>
         <label for="nuova-cat">Aggiungi una categoria tua</label>
         <div class="riga"><input id="nuova-cat" class="cresce" type="text" placeholder="Nuova categoria">
@@ -834,6 +894,12 @@
 
     let h = `<div class="testata"><span class="marchio">Anya</span>${statoSinc()}</div>${bannerProva()}`;
     h += anya(fraseOggi(n, tot, oggi));
+    if (memoriaPiena) h += `<div class="carta errore-carta"><div class="riga"><span>⚠️</span><div class="cresce"><b>Non riesco a salvare sul telefono</b>
+        <div class="tenue piccolo">La memoria per Anya è piena. ${S.coda.length ? 'Tocca "Aggiorna adesso" con internet: le spese vanno nel foglio e qui si libera spazio.' : 'Le spese sono già nel foglio Google.'}</div></div></div>
+        ${S.coda.length ? '<button class="tasto secondario" data-a="sinc">↻ Aggiorna adesso</button>' : ''}</div>`;
+    if (datiRovinati) h += `<div class="carta errore-carta"><div class="riga"><span>🛟</span><div class="cresce"><b>Ho dovuto ripartire</b>
+        <div class="tenue piccolo">I dati salvati su questo telefono non si leggevano più. Ne ho tenuta una copia da parte; le spese già inviate sono tutte nel tuo foglio Google.</div></div></div>
+        <span class="pillole"><button class="pillola neutra" data-a="rovinati-ok">Ho capito</button></span></div>`;
     if (erroreRecente) h += `<div class="carta errore-carta"><div class="riga"><span>⚠️</span><div class="cresce"><b>${erroreRecente.startsWith('PAGINA') ? 'Anya si è riavviata da sola' : 'Anya si è chiusa di colpo'}</b>
         <div class="tenue piccolo">Mi sono annotata il motivo: mandalo a chi ti ha dato l'app, serve a correggerlo.</div></div></div>
         <details><summary class="tenue piccolo">Vedi il dettaglio</summary><pre class="errore-testo">${esc(erroreRecente)}</pre></details>
@@ -880,7 +946,7 @@
     const dove = !prime.length ? '' : `<div class="dove"><div class="dove-barra">${prime.map(([n, v], i) =>
         `<i style="width:${v / tot * 100}%;background:${n === 'Il resto' ? 'var(--linea)' : colore(n)}"></i>`).join('')}</div>
       <div class="dove-voci">${prime.map(([n, v], i) => { const c = catPerNome(n);
-        return `<span><i style="background:${n === 'Il resto' ? 'var(--linea)' : colore(n)}"></i>${c ? c.emoji + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
+        return `<span><i style="background:${n === 'Il resto' ? 'var(--linea)' : colore(n)}"></i>${c ? esc(c.emoji) + ' ' : ''}${esc(n)} <b>${euro(v)}</b></span>`; }).join('')}</div></div>`;
 
     return `<button class="carta mese-oggi cliccabile" data-a="vai" data-v="riepilogo">
       <div class="riga"><span class="cresce tenue">Speso a ${MESI[oggi.getMonth()]}</span><span class="tenue piccolo">Il mese ›</span></div>
@@ -930,7 +996,7 @@
     if (p.scelta && partner()) {   // secondo tasto: chi ha pagato
       const c = cat(p.scelta);
       return `<div class="carta evidente">${testa}
-        <div class="domanda">${c ? c.emoji + ' ' + esc(c.nome) : ''}: chi ha pagato?</div>
+        <div class="domanda">${c ? esc(c.emoji) + ' ' + esc(c.nome) : ''}: chi ha pagato?</div>
         <div class="scelte">
           ${gruppo().map(nm => `<button class="scelta preferita" data-a="chi" data-id="${esc(p.id)}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}
           <button class="scelta via" data-a="scelta-indietro" data-id="${esc(p.id)}">↩ Indietro</button>
@@ -940,7 +1006,7 @@
     const ordinate = categorie().slice().sort((a, b) => (b.id === pref) - (a.id === pref));
     return `<div class="carta evidente">${testa}
       <div class="domanda">${p.chiedi ? 'Ok, dove la metto allora?' : 'Dove la metto?'}</div>
-      <div class="scelte">${ordinate.map(c => `<button class="scelta ${c.id === pref ? 'preferita' : ''}" data-a="categoria" data-id="${esc(p.id)}" data-v="${esc(c.id)}">${c.id === pref ? '⭐ ' : ''}${c.emoji} ${esc(c.nome)}</button>`).join('')}
+      <div class="scelte">${ordinate.map(c => `<button class="scelta ${c.id === pref ? 'preferita' : ''}" data-a="categoria" data-id="${esc(p.id)}" data-v="${esc(c.id)}">${c.id === pref ? '⭐ ' : ''}${esc(c.emoji)} ${esc(c.nome)}</button>`).join('')}
         </div><div class="riga-pillole">${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
   }
 
@@ -1055,7 +1121,7 @@
         <div class="domanda">Categorie</div>
         <div class="icone-cat"><button class="icona-cat${!scelte ? ' accesa' : ''}" style="--col:var(--accento)" data-a="b-cat" data-v="" aria-pressed="${!scelte}"><span>✦</span><small>Tutte</small></button>
           ${tutte.map(c => { const on = !!(scelte && scelte.includes(c.nome));
-            return `<button class="icona-cat${on ? ' accesa' : ''}" style="--col:${colore(c.nome)}" data-a="b-cat" data-v="${esc(c.nome)}" aria-pressed="${on}" aria-label="${esc(c.nome)}"><span>${c.emoji}</span><small>${esc(c.nome)}</small></button>`; }).join('')}</div>
+            return `<button class="icona-cat${on ? ' accesa' : ''}" style="--col:${colore(c.nome)}" data-a="b-cat" data-v="${esc(c.nome)}" aria-pressed="${on}" aria-label="${esc(c.nome)}"><span>${esc(c.emoji)}</span><small>${esc(c.nome)}</small></button>`; }).join('')}</div>
       </div>`;
 
     if (!dentro.length) return h + '<div class="carta vuoto"><p>Nessuna spesa in questo periodo con queste categorie.</p></div>';
@@ -1163,7 +1229,7 @@
         <div class="carta filtro-cat">
           <div class="icone-cat"><button class="icona-cat${!scelte.length ? ' accesa' : ''}" style="--col:var(--accento)" data-a="f-cat" data-v="" aria-pressed="${!scelte.length}"><span>✦</span><small>Tutte</small></button>
             ${categorie().map(c => { const on = scelte.includes(c.nome);
-              return `<button class="icona-cat${on ? ' accesa' : ''}${cats.includes(c.nome) ? '' : ' vuota'}" style="--col:${colore(c.nome)}" data-a="f-cat" data-v="${esc(c.nome)}" aria-pressed="${on}" aria-label="${esc(c.nome)}"><span>${c.emoji}</span><small>${esc(c.nome)}</small></button>`; }).join('')}</div>
+              return `<button class="icona-cat${on ? ' accesa' : ''}${cats.includes(c.nome) ? '' : ' vuota'}" style="--col:${colore(c.nome)}" data-a="f-cat" data-v="${esc(c.nome)}" aria-pressed="${on}" aria-label="${esc(c.nome)}"><span>${esc(c.emoji)}</span><small>${esc(c.nome)}</small></button>`; }).join('')}</div>
         </div>
         ${partner() && chi.length > 1 ? `<label class="filtro${filtro.chi ? ' attivo' : ''}"><span>Chi ha pagato</span><select id="f-chi" aria-label="Filtra per chi ha pagato">
             <option value="">Tutti</option>${chi.map(c => `<option value="${esc(c)}"${filtro.chi === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
@@ -1221,7 +1287,7 @@
       ${manuale.apriCal ? calendarioGiorno() : ''}
       ${partner() ? `<label>Chi ha pagato</label><div class="scelte">${gruppo().map(nm => `<button class="scelta ${manuale.chi === nm ? 'attiva' : ''}" data-a="m-chi" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : ''}
       <label>Categoria <span class="tenue">Toccala per salvare</span></label>
-      <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'preferita' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${manuale.cat === x.id ? '⭐ ' : ''}${x.emoji} ${esc(x.nome)}</button>`).join('')}</div>`;
+      <div class="scelte">${categorie().map(x => `<button class="scelta ${manuale.cat === x.id ? 'preferita' : ''}" data-a="m-cat" data-v="${esc(x.id)}">${manuale.cat === x.id ? '⭐ ' : ''}${esc(x.emoji)} ${esc(x.nome)}</button>`).join('')}</div>`;
   }
 
   // ---------- impostazioni
@@ -1251,7 +1317,7 @@
 
       <h2>Categorie</h2>
       <div class="carta">
-        ${c.categorie.map(x => `<div class="movimento"><button class="emoji icona-cambia${iconaAperta === x.id ? ' aperta' : ''}" data-a="icona-apri" data-v="${esc(x.id)}" aria-label="Cambia l'icona di ${esc(x.nome)}">${x.emoji}</button><div class="cresce">${esc(x.nome)}
+        ${c.categorie.map(x => `<div class="movimento"><button class="emoji icona-cambia${iconaAperta === x.id ? ' aperta' : ''}" data-a="icona-apri" data-v="${esc(x.id)}" aria-label="Cambia l'icona di ${esc(x.nome)}">${esc(x.emoji)}</button><div class="cresce">${esc(x.nome)}
             ${c.partner ? `<div><button class="piccolo-tasto" style="padding:2px 0" data-a="cat-comune" data-v="${esc(x.id)}">${x.comune !== false ? '👥 da dividere' : '👤 solo di chi paga'}</button></div>` : ''}</div>
           ${pilloleCancella('cat:' + x.id, `data-a="cat-togli" data-v="${esc(x.id)}"`)}</div>${iconaAperta === x.id ? sceltaIcona(x.emoji) : ''}`).join('')}
         <div class="riga" style="margin-top:10px"><button class="emoji icona-cambia nuova${iconaAperta === 'nuova' ? ' aperta' : ''}" data-a="icona-apri" data-v="nuova" aria-label="Scegli l'icona">${iconaNuova || '＋'}</button>
@@ -1485,6 +1551,7 @@
         catch (e) { avviso('Tieni premuto sul dettaglio per copiarlo.'); }
         return;
       case 'errore-ok': erroreRecente = ''; break;
+      case 'rovinati-ok': datiRovinati = false; break;
       case 'pag-interruttore': {
         if (!N || !N.accendiPagamenti) return;
         const ora = WEB ? pagamentiAccesi() : pagamentiAccesi() && (PROVA || N.ascoltoAttivo());
