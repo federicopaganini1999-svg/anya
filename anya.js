@@ -1,5 +1,5 @@
 /* =====================================================================
- * ANYA - spese di casa senza fatica (versione 0.11)
+ * ANYA - spese di casa senza fatica (versione 0.12)
  *
  * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
  * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.11';
+  const VERSIONE = '0.12';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -529,7 +529,9 @@
     try { nuovi = JSON.parse((dueTempi ? N.leggiCoda() : N.svuotaCoda()) || '[]'); } catch (e) { return; }
     if (!Array.isArray(nuovi) || !nuovi.length) return;
     const noti = new Set(S.attesa.map(a => a.id).concat(S.movimenti.map(m => m.origine && m.origine.id).filter(Boolean)));
-    for (const p of nuovi) if (p && p.id && !noti.has(p.id) && !giaVisto(p)) S.attesa.push(p);
+    // stessa notifica tornata (ripubblicata dal Wallet): stessa "chiave", anche se il pagamento e' ancora in sospeso da ore
+    const chiavi = new Set(S.attesa.map(a => a.chiave).concat(S.movimenti.map(m => m.origine && m.origine.chiave)).filter(Boolean));
+    for (const p of nuovi) if (p && p.id && !noti.has(p.id) && !(p.chiave && chiavi.has(p.chiave)) && !giaVisto(p)) { S.attesa.push(p); if (p.chiave) chiavi.add(p.chiave); }
     if (!salva()) return;                       // non al sicuro: restano nella coda del telefono, riprovo dopo
     if (dueTempi) N.confermaCoda(JSON.stringify(nuovi.map(p => p.id)));
     automatici();
