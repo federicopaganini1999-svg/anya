@@ -533,3 +533,11 @@ label.filtro { margin-bottom: 0; }
 .nuova-cat input { width: 100%; }
 .pillola.verde.piena { color: #fff; background: var(--accento); border-color: var(--accento); }
 :root[data-tema=notte] .pillola.verde.piena { color: #0F1A15; }
+
+/* 0.14: correggere importo e descrizione */
+.modulo-modifica { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.campo-mod { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--tenue); }
+.campo-mod input, .campo-mod select { width: 100%; font-size: 1rem; color: var(--testo, inherit); }
+.movimento.in-modifica { align-items: flex-start; }
+.movimento .pillola.neutra + .pillola, .movimento .pillola.neutra + .pillole { margin-left: 4px; }
+.riga-pillole .pillola.neutra { margin-right: 6px; }

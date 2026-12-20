@@ -1,5 +1,5 @@
 /* =====================================================================
- * ANYA - spese di casa senza fatica (versione 0.13)
+ * ANYA - spese di casa senza fatica (versione 0.14)
  *
  * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
  * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.13';
+  const VERSIONE = '0.14';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -78,6 +78,7 @@
   let appenaSegnata = null;            // la spesa appena salvata: la evidenzio un attimo nella lista
   let filtro = { q: '', cats: [], chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
+  let modifica = null;                  // id del pagamento in sospeso o della spesa che sto correggendo
   let nuovaCatPer = null;               // pagamento per cui sto creando una categoria dal "+"
   let rinomina = null;                  // categoria di cui sto cambiando il nome
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
@@ -366,6 +367,14 @@
           if (giaNelFoglio) giaNelFoglio.add(String(op.id));
         } else if (op.op === 'togli') {
           await cancellaRiga(op.id);
+        } else if (op.op === 'modifica') {
+          // riscrivo la riga della spesa (tutte, se ci fossero doppioni); se non c'e' piu' la riaggiungo
+          const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Movimenti!A:A')}`);
+          const righe = (v.values || []).map((x, i) => (i >= 1 && String(x[0]) === String(op.id) ? i + 1 : 0)).filter(Boolean);
+          if (righe.length) await google('POST', `${SHEETS}/${F.id}/values:batchUpdate`,
+            { valueInputOption: 'RAW', data: righe.map(r => ({ range: `Movimenti!A${r}:K${r}`, values: [op.riga] })) });
+          else await google('POST', `${SHEETS}/${F.id}:batchUpdate`,
+            { requests: [{ appendCells: { sheetId: F.movId, rows: [{ values: op.riga.map(cella) }], fields: 'userEnteredValue' } }] });
         } else if (op.op === 'rinomina') {
           // cambio il nome della categoria in tutte le righe del foglio (colonna F)
           const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Movimenti!F:F')}`);
@@ -389,6 +398,8 @@
       // quello che e' stato fatto sul telefono MENTRE leggevo il foglio (ancora in coda) non va perso
       const daAggiungere = new Set(S.coda.filter(o => o.op === 'aggiungi').map(o => o.id));
       const daTogliere = new Set(S.coda.filter(o => o.op === 'togli').map(o => o.id));
+      const corrette = {};
+      for (const o of S.coda) if (o.op === 'modifica') { const loc = S.movimenti.find(m => m.id === o.id); if (loc) corrette[o.id] = loc; }
       const visti = new Set();
       const dalFoglio = ((mov && mov.values) || []).filter(x => x[0])
         .filter(x => { const k = String(x[0]); if (visti.has(k)) return false; visti.add(k); return true; })   // un doppione conta una volta
@@ -396,7 +407,7 @@
         const m = daRiga(x);
         const v = vecchi[m.id];
         if (v) { m.auto = v.auto; m.origine = v.origine; }   // cosa sa solo questo telefono
-        return m;
+        return corrette[m.id] || m;                          // correzione fatta qui e non ancora inviata
       });
       const nelFoglio = new Set(dalFoglio.map(m => m.id));
       S.movimenti = dalFoglio.concat(S.movimenti.filter(m => daAggiungere.has(m.id) && !nelFoglio.has(m.id)))
@@ -703,7 +714,16 @@
       <p class="tenue piccolo">Cambia solo su questo telefono.</p></div>`;
   }
 
+  // campi che l'utente sta scrivendo: se l'app si ridisegna (arriva un pagamento, finisce la sincronizzazione) non li perdo
+  const CAMPI_VIVI = ['e-imp', 'e-neg', 'e-cat', 'e-chi', 'p-nuova-cat', 's-rinomina'];
   function disegna() {
+    const vivi = {}, attivo = document.activeElement && document.activeElement.id;
+    for (const k of CAMPI_VIVI) { const el = document.getElementById(k); if (el) vivi[k] = el.value; }
+    disegnaDavvero();
+    for (const k in vivi) { const el = document.getElementById(k); if (el) el.value = vivi[k]; }
+    if (attivo && vivi[attivo] !== undefined) { const el = document.getElementById(attivo); if (el) el.focus(); }
+  }
+  function disegnaDavvero() {
     applicaTema();
     if (!S.config || !S.config.pronto) { $app.innerHTML = configurazione(); return; }
     const corpo = vista === 'aggiungi' ? vistaAggiungi()
@@ -738,6 +758,29 @@
     return '';
   }
 
+  /** "1.234,56" / "12,5" / "7" -> numero con al massimo 2 decimali, oppure NaN */
+  function leggiImporto(t) {
+    let x = String(t || '').replace(/[^\d,.]/g, '');
+    if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, '');
+    const n = parseFloat(x);
+    return n > 0 ? Math.round(n * 100) / 100 : NaN;
+  }
+  const cifraCampo = n => (Number(n) || 0).toFixed(2).replace('.', ',');
+
+  /** Modulo per correggere importo, descrizione (e per le spese segnate anche categoria e chi ha pagato). */
+  function moduloModifica(x, segnata) {
+    const opzCat = segnata ? categorie().map(c => `<option value="${esc(c.id)}"${c.id === (x.catId || (catPerNome(x.categoria) || {}).id) ? ' selected' : ''}>${esc(c.emoji)} ${esc(c.nome)}</option>`).join('') : '';
+    return `<div class="modulo-modifica">
+      <label class="campo-mod"><span>Importo</span><input id="e-imp" type="text" inputmode="decimal" value="${esc(cifraCampo(x.importo))}" aria-label="Importo"></label>
+      <label class="campo-mod"><span>Descrizione</span><input id="e-neg" type="text" maxlength="60" value="${esc(x.negozio || '')}" placeholder="Es. Esselunga" aria-label="Descrizione"></label>
+      ${segnata ? `<label class="campo-mod"><span>Categoria</span><select id="e-cat">${opzCat}</select></label>` : ''}
+      ${segnata && partner() ? `<label class="campo-mod"><span>Chi ha pagato</span><select id="e-chi">${gruppo().map(n => `<option${n === x.chi ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+      ${!segnata && (x.titolo || x.testo) ? `<p class="tenue piccolo">Notifica: «${esc([x.titolo, x.testo].filter(Boolean).join(' — '))}»</p>` : ''}
+      <span class="pillole"><button class="pillola verde piena" data-a="${segnata ? 'modifica-salva' : 'correggi-salva'}" data-id="${esc(x.id)}">Salva</button><button class="pillola neutra" data-a="modifica-apri" data-id="">Annulla</button></span>
+    </div>`;
+  }
+
   /** Pillola "Cancella" che al primo tocco diventa "Conferma" + "Annulla". */
   function pilloleCancella(chiave, attr, testo = 'Cancella') {
     return conferma === chiave
@@ -746,12 +789,14 @@
   }
 
   function righeMovimenti(lista) {
-    return lista.map(m => `
+    return lista.map(m => modifica === m.id ? `<div class="movimento in-modifica"><div class="emoji">${esc(m.emoji || '•')}</div>
+        <div class="cresce">${moduloModifica(m, true)}</div></div>` : `
       <div class="movimento${m.id === appenaSegnata ? ' appena' : ''}">
         <div class="emoji">${esc(m.emoji || '•')}</div>
         <div class="cresce"><div class="negozio">${esc(m.negozio || m.categoria)}${m.auto ? '<span class="etichetta">da sola</span>' : ''}</div>
           <div class="tenue piccolo">${esc(m.tipo === 'pareggio' ? 'Pareggio' : m.categoria)}${partner() && m.chi ? ' · ' + esc(m.chi) : ''} · ${esc(quandoBreve(quandoDi(m)))}${S.coda.some(o => o.id === m.id) ? ' · ⏳' : ''}</div></div>
         <div style="text-align:right"><div><b>${euro(m.importo)}</b></div>
+          ${m.tipo !== 'pareggio' && conferma !== 'togli:' + m.id ? `<button class="pillola neutra" data-a="modifica-apri" data-id="${esc(m.id)}">Modifica</button>` : ''}
           ${m.auto ? `<button class="pillola gialla" data-a="sbagliato" data-id="${esc(m.id)}">Sbagliato</button>` : pilloleCancella('togli:' + m.id, `data-a="togli" data-id="${esc(m.id)}"`)}</div>
       </div>`).join('');
   }
@@ -1020,6 +1065,7 @@
   }
 
   function cartaPagamento(p) {
+    if (modifica === p.id) return `<div class="carta evidente"><div class="domanda">Correggi la spesa</div>${moduloModifica(p, false)}</div>`;
     const testa = `<div class="riga"><div class="cresce"><div class="negozio">${esc(p.negozio || 'Negozio sconosciuto')}</div>
       <div class="tenue piccolo">${esc(p.nomeApp || '')} · ${esc(quandoBreve(p.quando))}</div></div>
       <div class="cifra">${euro(p.importo)}</div></div>`;
@@ -1051,7 +1097,7 @@
         </div>${nuovaCatPer === p.id ? `<div class="nuova-cat">
           <input id="p-nuova-cat" type="text" maxlength="40" placeholder="Nuova categoria, es. Palestra" aria-label="Nome della nuova categoria">
           <span class="pillole"><button class="pillola verde piena" data-a="nuova-cat-salva" data-id="${esc(p.id)}">Crea e mettila qui</button><button class="pillola neutra" data-a="nuova-cat-apri" data-id="">Annulla</button></span></div>` : ''}
-        <div class="riga-pillole">${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
+        <div class="riga-pillole">${conferma === 'ignora:' + p.id ? '' : `<button class="pillola neutra" data-a="modifica-apri" data-id="${esc(p.id)}">✎ Correggi</button>`}${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
   }
 
   /** "Erica ti deve 10 €" / "Devi 10 € a Erica" / "Luca deve 5 € a Erica". */
@@ -1468,6 +1514,14 @@
   // se si chiude o si nasconde l'app mentre sei nelle impostazioni, salvo lo stesso le persone
   document.addEventListener('visibilitychange', () => { if (document.hidden && vista === 'impostazioni' && S.config && S.config.pronto) salvaPersone(); });
 
+  /** Spesa corretta: se non e' ancora partita aggiorno quella in coda, altrimenti la riscrivo nel foglio. */
+  function modificaSpesa(m) {
+    const inAttesa = S.coda.find(o => o.op === 'aggiungi' && o.id === m.id);
+    if (inAttesa) { inAttesa.riga = riga(m); salva(); sincronizza(); return; }
+    S.coda = S.coda.filter(o => !(o.op === 'modifica' && o.id === m.id));
+    inCoda({ op: 'modifica', id: m.id, riga: riga(m) });
+  }
+
   /** Cambia il nome a una categoria: le spese gia' segnate (qui e nel foglio) passano al nome nuovo. */
   function rinominaCategoria(c, nuovo) {
     const vecchio = c.nome;
@@ -1629,6 +1683,30 @@
         segna(p, v, '', false); return;
       case 'chi': if (p) segna(p, p.scelta, v, false); return;
       case 'scelta-indietro': if (p) delete p.scelta; break;
+      case 'modifica-apri': modifica = id || null; nuovaCatPer = null; break;
+      case 'correggi-salva': {
+        const imp = leggiImporto((document.getElementById('e-imp') || {}).value);
+        if (!(imp > 0)) { avviso('Scrivi un importo valido, es. 12,50.'); return; }
+        if (p) { p.importo = imp; p.negozio = testoSicuro((document.getElementById('e-neg') || {}).value || '', 60); p.corretta = true; salva(); }
+        modifica = null; break;
+      }
+      case 'modifica-salva': {
+        const m = S.movimenti.find(x => x.id === id);
+        if (!m) { modifica = null; break; }
+        const imp = leggiImporto((document.getElementById('e-imp') || {}).value);
+        if (!(imp > 0)) { avviso('Scrivi un importo valido, es. 12,50.'); return; }
+        const c = cat((document.getElementById('e-cat') || {}).value) || catPerNome(m.categoria);
+        m.importo = imp;
+        m.negozio = testoSicuro((document.getElementById('e-neg') || {}).value || '', 60);
+        if (c) { m.categoria = c.nome; m.catId = c.id; m.emoji = c.emoji; m.diviso = !!partner() && c.comune !== false; }
+        const chi = document.getElementById('e-chi');
+        if (chi && chi.value) m.chi = chi.value;
+        m.auto = false;
+        modificaSpesa(m);
+        modifica = null; appenaSegnata = m.id;
+        avviso('Fatto, ho corretto la spesa.');
+        break;
+      }
       case 'nuova-cat-apri':
         nuovaCatPer = id || null;
         if (nuovaCatPer) setTimeout(() => { const i = document.getElementById('p-nuova-cat'); if (i) i.focus(); }, 50);
