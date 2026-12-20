@@ -516,3 +516,13 @@ label.filtro { margin-bottom: 0; }
 .errore-carta { box-shadow: 0 0 0 2px color-mix(in srgb, var(--attenzione) 45%, var(--carta)); }
 .errore-testo { white-space: pre-wrap; word-break: break-word; font-size: 11px; max-height: 180px; overflow: auto; background: var(--sfondo); padding: 8px; border-radius: 10px; }
 .errore-carta .pillole { margin-top: 8px; }
+
+/* 0.11: quali app leggo, rinomina categoria */
+.sottotitolo-carta { margin: 16px 0 4px; }
+.lista-app { display: flex; flex-direction: column; }
+.riga-app { padding: 10px 0; border-top: 1px solid var(--linea); }
+.riga-app:first-child { border-top: 0; }
+.nome-cat { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.nome-cat .matita { color: var(--tenue, #6b7a72); font-size: .85em; margin-left: 4px; }
+.rinomina { margin-bottom: 6px; }
+.rinomina input { min-width: 0; }

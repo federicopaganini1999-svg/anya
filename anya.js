@@ -1,5 +1,5 @@
 /* =====================================================================
- * ANYA - spese di casa senza fatica (versione 0.10)
+ * ANYA - spese di casa senza fatica (versione 0.11)
  *
  * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
  * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.10';
+  const VERSIONE = '0.11';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -78,6 +78,7 @@
   let appenaSegnata = null;            // la spesa appena salvata: la evidenzio un attimo nella lista
   let filtro = { q: '', cats: [], chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
+  let rinomina = null;                  // categoria di cui sto cambiando il nome
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
   let iconaNuova = '';
   const ICONE = ['🛒', '🍽️', '☕', '🍕', '🍺', '⛽', '🚗', '🚌', '🅿️', '🏠', '💡', '💧', '🔥', '📱', '🌐', '💊', '🏥', '🦷', '🐶', '🐱',
@@ -105,7 +106,8 @@
   const spostaMese = (m, d) => { const [a, n] = m.split('-').map(Number); return meseDi(new Date(a, n - 1 + d, 1)); };
   const categorie = () => (S.config && S.config.categorie) || bozza.categorie;
   const cat = id => categorie().find(c => c.id === id);
-  const catPerNome = nome => categorie().find(c => c.nome === nome);
+  // trova anche col nome vecchio: dopo "Rinomina" le spese gia' segnate restano nella stessa categoria
+  const catPerNome = nome => categorie().find(c => c.nome === nome) || categorie().find(c => Array.isArray(c.prima) && c.prima.includes(nome));
   const io = () => (S.config && S.config.nome) || '';
   /** Le altre persone con cui dividi (salvate come "Erica, Luca"). */
   const altri = () => String((S.config && S.config.partner) || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -301,7 +303,7 @@
     return {
       id: String(id), data: String(data || ''), mese: String(mese || String(data || '').slice(0, 7)),
       importo: tondo(typeof importo === 'number' ? importo : parseFloat(String(importo).replace(/[^\d,.-]/g, '').replace(',', '.')) || 0),
-      negozio: negozio || '', categoria: categoria || '', catId: c ? c.id : '', emoji: t === 'pareggio' ? '🤝' : (c ? c.emoji : '🏷️'),
+      negozio: negozio || '', categoria: c && t !== 'pareggio' ? c.nome : (categoria || ''), catId: c ? c.id : '', emoji: t === 'pareggio' ? '🤝' : (c ? c.emoji : '🏷️'),
       chi: chi || '', fonte: fonte || '', nota: nota || '', tipo: t,
       diviso: diviso ? /^s/i.test(String(diviso)) : (c ? c.comune !== false : true),
     };
@@ -363,6 +365,13 @@
           if (giaNelFoglio) giaNelFoglio.add(String(op.id));
         } else if (op.op === 'togli') {
           await cancellaRiga(op.id);
+        } else if (op.op === 'rinomina') {
+          // cambio il nome della categoria in tutte le righe del foglio (colonna F)
+          const v = await google('GET', `${SHEETS}/${F.id}/values/${enc('Movimenti!F:F')}`);
+          const data = [];
+          (v.values || []).forEach((x, i) => { if (i > 0 && x[0] === op.da) data.push({ range: `Movimenti!F${i + 1}`, values: [[op.a]] }); });
+          for (let k = 0; k < data.length; k += 500)
+            await google('POST', `${SHEETS}/${F.id}/values:batchUpdate`, { valueInputOption: 'RAW', data: data.slice(k, k + 500) });
         } else if (op.op === 'config') {
           await google('PUT', `${SHEETS}/${F.id}/values/${enc('Anya!A1')}?valueInputOption=RAW`, { values: [[JSON.stringify(configComune())]] });
           await scriviRiepilogo();
@@ -425,6 +434,7 @@
       nome: testoSicuro(x.nome, 40),
       emoji: iconaSicura(x.emoji),
       comune: x.comune !== false,
+      prima: Array.isArray(x.prima) ? x.prima.map(n => testoSicuro(n, 40)).filter(Boolean).slice(-10) : [],
     })).filter(x => x.nome).slice(0, 60) : [];
     const persone = Array.isArray(c.persone) ? c.persone.map(p => testoSicuro(p, 40).replace(/,/g, ' ')).filter(Boolean).slice(0, 20) : null;
     return { categorie: cats, persone };
@@ -519,10 +529,21 @@
     try { nuovi = JSON.parse((dueTempi ? N.leggiCoda() : N.svuotaCoda()) || '[]'); } catch (e) { return; }
     if (!Array.isArray(nuovi) || !nuovi.length) return;
     const noti = new Set(S.attesa.map(a => a.id).concat(S.movimenti.map(m => m.origine && m.origine.id).filter(Boolean)));
-    for (const p of nuovi) if (p && p.id && !noti.has(p.id)) S.attesa.push(p);
+    for (const p of nuovi) if (p && p.id && !noti.has(p.id) && !giaVisto(p)) S.attesa.push(p);
     if (!salva()) return;                       // non al sicuro: restano nella coda del telefono, riprovo dopo
     if (dueTempi) N.confermaCoda(JSON.stringify(nuovi.map(p => p.id)));
     automatici();
+  }
+
+  /**
+   * Lo stesso pagamento arrivato due volte (notifica ripetuta, comando iPhone partito due volte):
+   * stesso importo e stesso negozio entro 2 minuti da uno gia' in attesa o appena segnato.
+   */
+  function giaVisto(p) {
+    const imp = tondo(Number(p.importo) || 0), neg = String(p.negozio || '').trim().toLowerCase(), t = Number(p.quando) || Date.now();
+    const uguale = (q, q2) => q && tondo(Number(q.importo) || 0) === imp && String(q.negozio || '').trim().toLowerCase() === neg
+      && Math.abs((Number(q2) || 0) - t) < 2 * 60e3;
+    return S.attesa.some(a => uguale(a, a.quando)) || S.movimenti.some(m => m.origine && uguale(m.origine, m.origine.quando));
   }
 
   function automatici() {
@@ -805,13 +826,14 @@
     } else {
       const ascolto = PROVA || N.ascoltoAttivo();
       const avvisi = PROVA || N.avvisiPermessi();
-      h += anya('Ultima cosa: per accorgermi dei pagamenti devo <b>leggere le notifiche</b> del Wallet e della banca. Guardo solo quelle con una cifra in euro; delle altre non salvo niente.');
+      h += anya('Ultima cosa: per accorgermi dei pagamenti leggo le notifiche <b>solo delle app che scegli tu</b>. Di tutte le altre non guardo niente.');
       h += `<div class="carta">
         <div class="stato"><span class="pallino ${ascolto ? 'ok' : ''}"></span><div class="cresce"><b>Leggere le notifiche</b><div class="tenue piccolo">Impostazioni → Accesso alle notifiche → Anya</div></div>
           ${ascolto ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-ascolto">Attiva</button>'}</div>
         <div class="stato"><span class="pallino ${avvisi ? 'ok' : ''}"></span><div class="cresce"><b>Mandarti gli avvisi</b><div class="tenue piccolo">"Hai pagato 23,40 €: dove la metto?"</div></div>
           ${avvisi ? '<span class="tenue">attivo</span>' : '<button class="piccolo-tasto" data-a="permesso-avvisi">Attiva</button>'}</div>
       </div>
+      ${appPagamento().length ? `<h2>Con quali app paghi?</h2><div class="carta">${listaApp()}<p class="tenue piccolo">Potrai cambiarle quando vuoi da Impostazioni.</p></div>` : ''}
       <button class="tasto" data-a="fine">${ascolto ? 'Fatto, iniziamo!' : 'Lo faccio dopo'}</button>`;
     }
     return h;
@@ -819,8 +841,23 @@
 
   // ---------- comando iPhone (versione web)
   const pagamentiAccesi = () => !N || !N.pagamentiAccesi || N.pagamentiAccesi();
-  function interruttore(acceso, etichetta) {
-    return `<button class="interruttore${acceso ? ' acceso' : ''}" role="switch" aria-checked="${acceso}" aria-label="${esc(etichetta)}" data-a="pag-interruttore"><i></i></button>`;
+  function interruttore(acceso, etichetta, dati) {
+    return `<button class="interruttore${acceso ? ' acceso' : ''}" role="switch" aria-checked="${acceso}" aria-label="${esc(etichetta)}" ${dati || 'data-a="pag-interruttore"'}><i></i></button>`;
+  }
+
+  /** Android: le app di cui leggo le notifiche (solo quelle accese; all'inizio solo Google Wallet). */
+  function appPagamento() {
+    if (!N || typeof N.appPagamento !== 'function') return [];
+    try { const l = JSON.parse(N.appPagamento() || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+  }
+  function listaApp() {
+    const l = appPagamento();
+    if (!l.length) return '';
+    return `<div class="lista-app">${l.map(a => { const on = a.stato === 'si';
+      return `<div class="riga riga-interruttore riga-app"><div class="cresce"><b>${esc(a.nome || a.pkg)}</b>
+        ${a.vista && !on && a.stato !== 'no' ? '<div class="tenue piccolo">Mi ha mandato un importo: è un\'app con cui paghi?</div>' : ''}</div>
+        ${interruttore(on, 'Leggi le notifiche di ' + (a.nome || a.pkg), `data-a="app-cambia" data-id="${esc(a.pkg)}" data-v="${on ? 'no' : 'si'}"`)}</div>`; }).join('')}</div>
+      <p class="tenue piccolo">Leggo solo le app accese. Le notifiche delle altre non le guardo.</p>`;
   }
 
   function cartaApplePay() {
@@ -1293,9 +1330,6 @@
   // ---------- impostazioni
   function vistaImpostazioni() {
     const c = S.config;
-    let app = {};
-    try { app = N ? JSON.parse(N.elencoApp() || '{}') : {}; } catch (e) { app = {}; }
-    const chiavi = Object.keys(app);
     const ascolto = PROVA || N.ascoltoAttivo();
     if (!impostaPronte) { impostaAltri = altri(); impostaPronte = true; }
     return `<div class="testata"><span class="marchio">Impostazioni</span>${statoSinc()}</div>${bannerProva()}${anya('')}
@@ -1317,14 +1351,17 @@
 
       <h2>Categorie</h2>
       <div class="carta">
-        ${c.categorie.map(x => `<div class="movimento"><button class="emoji icona-cambia${iconaAperta === x.id ? ' aperta' : ''}" data-a="icona-apri" data-v="${esc(x.id)}" aria-label="Cambia l'icona di ${esc(x.nome)}">${esc(x.emoji)}</button><div class="cresce">${esc(x.nome)}
+        ${c.categorie.map(x => `<div class="movimento"><button class="emoji icona-cambia${iconaAperta === x.id ? ' aperta' : ''}" data-a="icona-apri" data-v="${esc(x.id)}" aria-label="Cambia l'icona di ${esc(x.nome)}">${esc(x.emoji)}</button><div class="cresce">${rinomina === x.id
+              ? `<div class="riga rinomina"><input id="s-rinomina" class="cresce" type="text" maxlength="40" value="${esc(x.nome)}" aria-label="Nuovo nome per ${esc(x.nome)}"></div>
+                 <span class="pillole"><button class="pillola verde piena" data-a="cat-rinomina" data-v="${esc(x.id)}">Salva</button><button class="pillola neutra" data-a="cat-rinomina-apri" data-v="">Annulla</button></span>`
+              : `<button class="nome-cat" data-a="cat-rinomina-apri" data-v="${esc(x.id)}" aria-label="Rinomina ${esc(x.nome)}">${esc(x.nome)} <span class="matita" aria-hidden="true">✎</span></button>`}
             ${c.partner ? `<div><button class="piccolo-tasto" style="padding:2px 0" data-a="cat-comune" data-v="${esc(x.id)}">${x.comune !== false ? '👥 da dividere' : '👤 solo di chi paga'}</button></div>` : ''}</div>
-          ${pilloleCancella('cat:' + x.id, `data-a="cat-togli" data-v="${esc(x.id)}"`)}</div>${iconaAperta === x.id ? sceltaIcona(x.emoji) : ''}`).join('')}
+          ${rinomina === x.id ? '' : pilloleCancella('cat:' + x.id, `data-a="cat-togli" data-v="${esc(x.id)}"`)}</div>${iconaAperta === x.id ? sceltaIcona(x.emoji) : ''}`).join('')}
         <div class="riga" style="margin-top:10px"><button class="emoji icona-cambia nuova${iconaAperta === 'nuova' ? ' aperta' : ''}" data-a="icona-apri" data-v="nuova" aria-label="Scegli l'icona">${iconaNuova || '＋'}</button>
           <input id="s-nuova-cat" class="cresce" type="text" placeholder="Nuova categoria, es. Palestra">
           <button class="tasto secondario" style="width:auto;margin:0" data-a="cat-aggiungi">Aggiungi</button></div>
         ${iconaAperta === 'nuova' ? sceltaIcona(iconaNuova) : ''}
-        <p class="tenue piccolo">Tocca l'icona di una categoria per cambiarla. Valgono su tutti i telefoni collegati. Le spese già segnate restano col nome vecchio.</p>
+        <p class="tenue piccolo">Tocca l'icona per cambiarla, il nome per rinominarla: le spese già segnate la seguono. Vale su tutti i telefoni collegati.</p>
       </div>
 
       <h2>Impara da sola</h2>
@@ -1344,9 +1381,7 @@
         ${pagamentiAccesi() && !ascolto ? '<button class="tasto secondario" data-a="permesso-ascolto">Dai il permesso</button>' : ''}
         ${pagamentiAccesi() && ascolto && N && N.ascoltoCollegato ? (() => { const t = N.ascoltoCollegato();
           return `<p class="tenue piccolo">${t ? 'Android mi ha collegato alle notifiche: ' + quandoBreve(t) + '.' : 'Android non mi ha ancora collegato alle notifiche da quando hai aggiornato l\'app: riaprila, o spegni e riaccendi l\'interruttore.'}</p>`; })() : ''}
-        ${chiavi.length ? '<p class="tenue piccolo">App che hai già deciso:</p>' + chiavi.map(k => `<div class="movimento"><div class="cresce">${esc(app[k].nome)}</div>
-          <button class="piccolo-tasto ${app[k].stato === 'si' ? '' : 'rosso'}" data-a="app-cambia" data-id="${esc(k)}" data-v="${app[k].stato === 'si' ? 'no' : 'si'}">${app[k].stato === 'si' ? '✓ seguita' : '✖ ignorata'}</button></div>`).join('') : ''}
-        <p class="tenue piccolo">Google Wallet lo seguo sempre. Per le altre app (banca, PayPal…) ti chiedo la prima volta.</p>
+        ${pagamentiAccesi() ? `<p class="sottotitolo-carta"><b>Quali app leggo</b></p>${listaApp()}` : ''}
       </div>`}
 
       <h2>Foglio Google</h2>
@@ -1425,6 +1460,21 @@
 
   // se si chiude o si nasconde l'app mentre sei nelle impostazioni, salvo lo stesso le persone
   document.addEventListener('visibilitychange', () => { if (document.hidden && vista === 'impostazioni' && S.config && S.config.pronto) salvaPersone(); });
+
+  /** Cambia il nome a una categoria: le spese gia' segnate (qui e nel foglio) passano al nome nuovo. */
+  function rinominaCategoria(c, nuovo) {
+    const vecchio = c.nome;
+    c.prima = (Array.isArray(c.prima) ? c.prima : []).filter(n => n !== nuovo && n !== vecchio).concat([vecchio]).slice(-10);
+    c.nome = nuovo;
+    for (const m of S.movimenti) if (m.categoria === vecchio && m.tipo !== 'pareggio') m.categoria = nuovo;
+    // spese in coda non ancora inviate: partono gia' col nome nuovo
+    for (const o of S.coda) if (o.op === 'aggiungi' && o.riga && o.riga[5] === vecchio) o.riga[5] = nuovo;
+    if (filtro && Array.isArray(filtro.cats)) filtro.cats = filtro.cats.map(n => (n === vecchio ? nuovo : n));
+    if (S.bilancio && Array.isArray(S.bilancio.cat)) S.bilancio.cat = S.bilancio.cat.map(n => (n === vecchio ? nuovo : n));
+    inCoda({ op: 'rinomina', da: vecchio, a: nuovo });
+    configCambiata();
+    avviso(`Fatto: «${vecchio}» ora si chiama «${nuovo}». Le spese già segnate l'hanno seguita.`);
+  }
 
   function configCambiata() {
     S.coda = S.coda.filter(o => o.op !== 'config');
@@ -1668,6 +1718,22 @@
         S.config.categorie = S.config.categorie.filter(c => c.id !== v);
         configCambiata(); break;
       case 'icona-apri': iconaAperta = iconaAperta === v ? null : v; break;
+      case 'cat-rinomina-apri':
+        rinomina = v || null; iconaAperta = null;
+        if (rinomina) setTimeout(() => { const i = document.getElementById('s-rinomina'); if (i) { i.focus(); i.select(); } }, 50);
+        break;
+      case 'cat-rinomina': {
+        const c = S.config.categorie.find(x => x.id === v);
+        const campo = document.getElementById('s-rinomina');
+        const nuovo = campo ? testoSicuro(campo.value, 40).replace(/\s+/g, ' ') : '';
+        if (!c) { rinomina = null; break; }
+        if (!nuovo) { avviso('Scrivi il nuovo nome.'); return; }
+        if (nuovo === c.nome) { rinomina = null; break; }
+        if (nuovo === PAREGGIO || S.config.categorie.some(x => x.id !== c.id && x.nome.toLowerCase() === nuovo.toLowerCase())) { avviso('C\'è già una categoria con questo nome.'); return; }
+        rinominaCategoria(c, nuovo);
+        rinomina = null;
+        break;
+      }
       case 'icona-scegli': {
         if (iconaAperta === 'nuova') { iconaNuova = v; iconaAperta = null; break; }
         const c = S.config.categorie.find(x => x.id === iconaAperta);
