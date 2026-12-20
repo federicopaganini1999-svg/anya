@@ -526,3 +526,10 @@ label.filtro { margin-bottom: 0; }
 .nome-cat .matita { color: var(--tenue, #6b7a72); font-size: .85em; margin-left: 4px; }
 .rinomina { margin-bottom: 6px; }
 .rinomina input { min-width: 0; }
+
+/* 0.12: "+" per creare una categoria dalla proposta */
+.scelta.piu-cat { border-style: dashed; color: var(--accento); background: transparent; font-weight: 700; min-width: 46px; }
+.nuova-cat { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.nuova-cat input { width: 100%; }
+.pillola.verde.piena { color: #fff; background: var(--accento); border-color: var(--accento); }
+:root[data-tema=notte] .pillola.verde.piena { color: #0F1A15; }

@@ -1,5 +1,5 @@
 /* =====================================================================
- * ANYA - spese di casa senza fatica (versione 0.12)
+ * ANYA - spese di casa senza fatica (versione 0.13)
  *
  * Paghi col telefono -> Anya vede la notifica (Wallet, banca) -> "dove la metto?" con i tasti.
  * Tutto si usa DENTRO l'app (oggi, riepilogo del mese, saldo di coppia). Il foglio Google lavora
@@ -18,7 +18,7 @@
 
   const N = window.AnyaNativo || null;
   const PROVA = !N;
-  const VERSIONE = '0.12';
+  const VERSIONE = '0.13';
   const WEB = !!(N && N.piattaforma === 'web');   // versione web (iPhone): pagamenti dal comando, accesso Google a reindirizzamento
   const $app = document.getElementById('app');
 
@@ -78,6 +78,7 @@
   let appenaSegnata = null;            // la spesa appena salvata: la evidenzio un attimo nella lista
   let filtro = { q: '', cats: [], chi: '', cerca: false, da: '', a: '', cal: false };   // filtri dei movimenti nel mese
   let impostaPronte = false;
+  let nuovaCatPer = null;               // pagamento per cui sto creando una categoria dal "+"
   let rinomina = null;                  // categoria di cui sto cambiando il nome
   let iconaAperta = null;               // categoria di cui sto scegliendo l'icona ('nuova' = quella da aggiungere)
   let iconaNuova = '';
@@ -1046,7 +1047,11 @@
     return `<div class="carta evidente">${testa}
       <div class="domanda">${p.chiedi ? 'Ok, dove la metto allora?' : 'Dove la metto?'}</div>
       <div class="scelte">${ordinate.map(c => `<button class="scelta ${c.id === pref ? 'preferita' : ''}" data-a="categoria" data-id="${esc(p.id)}" data-v="${esc(c.id)}">${c.id === pref ? '⭐ ' : ''}${esc(c.emoji)} ${esc(c.nome)}</button>`).join('')}
-        </div><div class="riga-pillole">${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
+        ${nuovaCatPer === p.id ? '' : `<button class="scelta piu-cat" data-a="nuova-cat-apri" data-id="${esc(p.id)}" aria-label="Nuova categoria">＋</button>`}
+        </div>${nuovaCatPer === p.id ? `<div class="nuova-cat">
+          <input id="p-nuova-cat" type="text" maxlength="40" placeholder="Nuova categoria, es. Palestra" aria-label="Nome della nuova categoria">
+          <span class="pillole"><button class="pillola verde piena" data-a="nuova-cat-salva" data-id="${esc(p.id)}">Crea e mettila qui</button><button class="pillola neutra" data-a="nuova-cat-apri" data-id="">Annulla</button></span></div>` : ''}
+        <div class="riga-pillole">${pilloleCancella('ignora:' + p.id, `data-a="ignora" data-id="${esc(p.id)}"`, 'Non è una spesa')}</div></div>`;
   }
 
   /** "Erica ti deve 10 €" / "Devi 10 € a Erica" / "Luca deve 5 € a Erica". */
@@ -1624,6 +1629,22 @@
         segna(p, v, '', false); return;
       case 'chi': if (p) segna(p, p.scelta, v, false); return;
       case 'scelta-indietro': if (p) delete p.scelta; break;
+      case 'nuova-cat-apri':
+        nuovaCatPer = id || null;
+        if (nuovaCatPer) setTimeout(() => { const i = document.getElementById('p-nuova-cat'); if (i) i.focus(); }, 50);
+        break;
+      case 'nuova-cat-salva': {
+        if (!p) { nuovaCatPer = null; break; }
+        const campo = document.getElementById('p-nuova-cat');
+        const nuova = categoriaDaTesto(campo ? testoSicuro(campo.value, 40) : '');
+        if (!nuova) { avviso('Scrivi il nome della categoria.'); return; }
+        // se esiste gia' con lo stesso nome uso quella
+        let c = S.config.categorie.find(x => x.nome.toLowerCase() === nuova.nome.toLowerCase());
+        if (!c) { c = nuova; S.config.categorie.push(c); configCambiata(); }
+        nuovaCatPer = null;
+        if (partner()) { p.scelta = c.id; break; }
+        segna(p, c.id, '', false); return;
+      }
       case 'segui': if (p) segui(p, v === 'si'); return;
       case 'ignora':
         if (prima !== 'ignora:' + id) { conferma = 'ignora:' + id; break; }
